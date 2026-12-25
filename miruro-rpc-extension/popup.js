@@ -28,6 +28,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const miruroOptTimestamps = document.getElementById("miruroOptTimestamps");
   const miruroOptCover = document.getElementById("miruroOptCover");
   const miruroOptButtons = document.getElementById("miruroOptButtons");
+  const miruroAnilistUsername = document.getElementById("miruroAnilistUsername");
 
   // VidBox Panel Elements
   const vidboxPreviewPoster = document.getElementById("vidboxPreviewPoster");
@@ -67,6 +68,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     "miruro_timestamps",
     "miruro_cover",
     "miruro_buttons",
+    "miruro_anilist_username",
     "miruro_lastPresence",
     // VidBox
     "vidbox_enabled",
@@ -128,6 +130,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   miruroOptTimestamps.checked = data.miruro_timestamps !== undefined ? data.miruro_timestamps : (data.timestamps !== false);
   miruroOptCover.checked = data.miruro_cover !== undefined ? data.miruro_cover : (data.cover !== false);
   miruroOptButtons.checked = data.miruro_buttons !== undefined ? data.miruro_buttons : (data.buttons !== false);
+  if (miruroAnilistUsername) {
+    miruroAnilistUsername.value = data.miruro_anilist_username || "";
+  }
 
   // Populate VidBox controls
   const vidboxEnabled = data.vidbox_enabled !== undefined ? data.vidbox_enabled : true;
@@ -187,6 +192,16 @@ document.addEventListener("DOMContentLoaded", async () => {
     chrome.storage.local.set({ miruro_buttons: miruroOptButtons.checked, buttons: miruroOptButtons.checked });
   });
 
+  if (miruroAnilistUsername) {
+    miruroAnilistUsername.addEventListener("change", () => {
+      const username = miruroAnilistUsername.value.trim().replace(/^@/, "");
+      miruroAnilistUsername.value = username;
+      chrome.storage.local.set({ miruro_anilist_username: username }, () => {
+        chrome.runtime.sendMessage({ type: "FORCE_PRESENCE_SYNC" }).catch(() => {});
+      });
+    });
+  }
+
   // ── VidBox Event Listeners ─────────────────────────────────
   vidboxMasterSwitch.addEventListener("change", () => {
     const isEnabled = vidboxMasterSwitch.checked;
@@ -241,13 +256,16 @@ document.addEventListener("DOMContentLoaded", async () => {
   btnSaveConfig.addEventListener("click", () => {
     const userId = inputUserId.value.trim().replace(/\D/g, "");
     const appId = inputAppId.value.trim().replace(/\D/g, "");
+    const anilistUser = miruroAnilistUsername ? miruroAnilistUsername.value.trim().replace(/^@/, "") : "";
 
     inputUserId.value = userId;
     inputAppId.value = appId;
+    if (miruroAnilistUsername) miruroAnilistUsername.value = anilistUser;
 
     chrome.storage.local.set({
       discordUserId: userId,
-      discordAppId: appId
+      discordAppId: appId,
+      miruro_anilist_username: anilistUser
     }, () => {
       chrome.runtime.sendMessage({
         type: "UPDATE_CONFIG",

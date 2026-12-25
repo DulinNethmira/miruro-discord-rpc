@@ -22,10 +22,26 @@
   const lastFetchTime = {};
   const lastMalCheckTime = {};
   const invalidAuthTime = {};
+  const lastPublicAniListCheck = {};
+  const resolvedAniListUserIds = {};
   const pendingFetches = new Set();
   const pendingMalFetches = new Set();
+  const pendingPublicAniList = new Set();
   let hasLoggedTracker = false;
   let lastLoggedAuthFingerprint = null;
+  let configuredAniListUsername = null;
+
+  // Miruro Account API caches (same-origin cookie-authenticated)
+  let miruroWatchlistPending = false;
+  let miruroWatchlistFetchedAt = 0;
+  let miruroWatchlistUnauthorizedAt = 0;
+  let miruroWatchlistByHash = {};
+  let miruroWatchlistByAniListId = {};
+  let miruroProvidersPending = false;
+  let miruroProvidersFetchedAt = 0;
+  let miruroProvidersUnauthorizedAt = 0;
+  let linkedAniListUserId = null;
+  let linkedMalConnected = false;
 
   /* ── Safe Miruro Storage Reader (handles JSON-stringified values) ── */
   function readMiruroStorage(key) {
@@ -109,11 +125,55 @@
     return null;
   }
 
-  function setRewatchCacheEntry(keys, value, hasAuth) {
-    const entry = { value: Boolean(value), checkedAt: Date.now(), hasAuth: Boolean(hasAuth) };
-    for (const k of keys) {
-      if (k) rewatchCache[String(k)] = entry;
+  function setRewatchSource(keys, source, value, isAuthoritative = true) {
+    const now = Date.now();
+    const boolVal = Boolean(value);
+    let anyChanged = false;
+
+    for (const rawKey of keys) {
+      if (!rawKey) continue;
+      const k = String(rawKey);
+      const prev = rewatchCache[k];
+      const prevEffective = prev ? computeRewatchEffective(prev) : null;
+      const next = prev
+        ? {
+            sources: { ...(prev.sources || {}) },
+            checkedAt: prev.checkedAt || 0,
+            hasAuth: Boolean(prev.hasAuth)
+          }
+        : { sources: {}, checkedAt: 0, hasAuth: false };
+
+      next.sources[source] = boolVal;
+      if (isAuthoritative) {
+        next.hasAuth = true;
+        next.checkedAt = now;
+      } else if (!next.hasAuth) {
+        next.checkedAt = now;
+      }
+
+      const nextEffective = computeRewatchEffective(next);
+      if (prevEffective !== nextEffective) anyChanged = true;
+      rewatchCache[k] = next;
     }
+
+    return anyChanged;
+  }
+
+  function computeRewatchEffective(entry) {
+    if (!entry || !entry.sources) return false;
+    const s = entry.sources;
+    return Boolean(
+      s.miruroApi === true ||
+      s.anilistAuth === true ||
+      s.anilistPublic === true ||
+      s.malAuth === true ||
+      s.dom === true ||
+      s.legacyCache === true
+    );
+  }
+
+  function setRewatchCacheEntry(keys, value, hasAuth) {
+    return setRewatchSource(keys, hasAuth ? "anilistAuth" : "dom", value, hasAuth);
   }
 
   function getRewatchCacheEntry(keys) {
@@ -124,9 +184,10 @@
       if (!entry) continue;
       const ttl = entry.hasAuth ? REWATCH_CACHE_TTL_MS : REFETCH_COOLDOWN_MS;
       return {
-        value: entry.value,
+        value: computeRewatchEffective(entry),
         stale: now - entry.checkedAt > ttl,
-        hasAuth: entry.hasAuth
+        hasAuth: entry.hasAuth,
+        sources: entry.sources || {}
       };
     }
     return null;
@@ -160,6 +221,7 @@
         "miruro_timestamps",
         "miruro_cover",
         "miruro_buttons",
+        "miruro_anilist_username",
         "enabled",
         "browsing",
         "timestamps",
@@ -168,12 +230,15 @@
         "discordUserId",
         "discordAppId"
       ]);
+      const rawUsername = res.miruro_anilist_username ? String(res.miruro_anilist_username).trim().replace(/^@/, "") : "";
+      configuredAniListUsername = rawUsername || null;
       return {
         enabled: res.miruro_enabled !== undefined ? res.miruro_enabled : (res.enabled !== false),
         browsing: res.miruro_browsing !== undefined ? res.miruro_browsing : (res.browsing !== false),
         timestamps: res.miruro_timestamps !== undefined ? res.miruro_timestamps : (res.timestamps !== false),
         cover: res.miruro_cover !== undefined ? res.miruro_cover : (res.cover !== false),
         buttons: res.miruro_buttons !== undefined ? res.miruro_buttons : (res.buttons !== false),
+        anilistUsername: configuredAniListUsername,
         discordUserId: res.discordUserId ? String(res.discordUserId).trim() : null,
         discordAppId: res.discordAppId ? String(res.discordAppId).trim() : null
       };
@@ -341,11 +406,22 @@
     }
 
     if (domRewatching) {
-      setRewatchCacheEntry(cacheKeys, true, false);
+      setRewatchSource(cacheKeys, "dom", true, false);
       return true;
     }
 
-    // 3. Check legacy TanStack Query Cache in window.localStorage ("miruro:cache:query-v2")
+    // 3. Check cached Miruro Account Watchlist synchronously (if already loaded)
+    const routeHash = getCurrentRouteHash();
+    const wlEntry = (routeHash && miruroWatchlistByHash[routeHash]) || (anilistId && miruroWatchlistByAniListId[String(anilistId)]);
+    if (wlEntry) {
+      const wlRewatch = wlEntry.status === "REPEATING" || (typeof wlEntry.repeat === "number" && wlEntry.repeat > 0);
+      setRewatchSource(cacheKeys, "miruroApi", wlRewatch, true);
+      if (wlRewatch) {
+        return true;
+      }
+    }
+
+    // 4. Check legacy TanStack Query Cache in window.localStorage ("miruro:cache:query-v2")
     try {
       const cache = readMiruroStorage("miruro:cache:query-v2");
       const queries = cache?.clientState?.queries;
@@ -386,7 +462,7 @@
                     if (normSlug) idCache[normSlug] = String(entryId);
                   }
                   if (isRepeatingList || entry?.status === "REPEATING" || (entry?.repeat && entry.repeat > 0)) {
-                    setRewatchCacheEntry([entryId, ...cacheKeys], true, true);
+                    setRewatchSource([entryId, ...cacheKeys], "legacyCache", true, true);
                     return true;
                   }
                 }
@@ -419,7 +495,7 @@
                   if (normSlug) idCache[normSlug] = String(animeId);
                 }
                 if (status?.is_rewatching || status?.status === "rewatching" || status === "rewatching") {
-                  setRewatchCacheEntry([animeId, ...cacheKeys], true, true);
+                  setRewatchSource([animeId, ...cacheKeys], "legacyCache", true, true);
                   return true;
                 }
               }
@@ -449,7 +525,7 @@
                 if (normSlug) idCache[normSlug] = String(dId);
               }
               if (entry?.status === "REPEATING" || entry?.status === "rewatching" || (entry?.repeat && entry.repeat > 0)) {
-                setRewatchCacheEntry([dId, ...cacheKeys], true, true);
+                setRewatchSource([dId, ...cacheKeys], "legacyCache", true, true);
                 return true;
               }
             }
@@ -458,7 +534,17 @@
       }
     } catch (_) {}
 
-    // 4. Refresh AniList / MAL status in background (by exact ID first, otherwise by title)
+    // 5. Refresh Miruro Account API watchlist & linked providers (same-origin cookie auth)
+    fetchMiruroAccountWatchlist(routeHash, anilistId, cacheKeys, forceRefetch);
+    fetchMiruroAccountProviders(anilistId, cacheKeys, forceRefetch);
+
+    // 6. Refresh public AniList status if user configured an AniList username or linked provider ID
+    const publicAniListTarget = configuredAniListUsername || linkedAniListUserId;
+    if (publicAniListTarget && anilistId) {
+      fetchPublicAniListEntry(publicAniListTarget, anilistId, cacheKeys, forceRefetch);
+    }
+
+    // 7. Refresh AniList / MAL status in background (by exact ID first, otherwise by title)
     if (anilistId) {
       fetchAniListMedia(anilistId, document.location.pathname, false, forceRefetch);
     } else if (title && title !== "Anime" && title !== "Miruro") {
@@ -467,6 +553,211 @@
 
     // Preserve previous cached value while revalidating so Discord doesn't flicker
     return cached ? cached.value : false;
+  }
+
+  /* ── Miruro Account Watchlist API (/api/account/watchlist) ── */
+  async function fetchMiruroAccountWatchlist(routeHash, anilistId, cacheKeys, forceRefetch = false) {
+    if (miruroWatchlistPending) return;
+    const now = Date.now();
+    if (miruroWatchlistUnauthorizedAt && now - miruroWatchlistUnauthorizedAt < REWATCH_CACHE_TTL_MS) return;
+    const minInterval = forceRefetch ? 5000 : REWATCH_CACHE_TTL_MS;
+    if (miruroWatchlistFetchedAt && now - miruroWatchlistFetchedAt < minInterval) return;
+
+    miruroWatchlistPending = true;
+    try {
+      const byHash = {};
+      const byAniList = {};
+      let cursor = null;
+      const seenCursors = new Set();
+
+      for (let page = 0; page < 10; page++) {
+        const params = new URLSearchParams({ limit: "100" });
+        if (cursor) params.set("cursor", cursor);
+
+        const resp = await fetch(`/api/account/watchlist?${params.toString()}`, {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store"
+        });
+
+        if (resp.status === 401 || resp.status === 403) {
+          miruroWatchlistUnauthorizedAt = Date.now();
+          return;
+        }
+        if (!resp.ok) return;
+
+        const json = await resp.json();
+        const rows = Array.isArray(json?.data) ? json.data : [];
+        for (const entry of rows) {
+          if (entry && entry.anime_id) {
+            byHash[String(entry.anime_id)] = entry;
+          }
+          if (entry && entry.anilist_id) {
+            byAniList[String(entry.anilist_id)] = entry;
+          }
+        }
+
+        if (json?.has_more && json?.next_cursor && !seenCursors.has(json.next_cursor)) {
+          cursor = json.next_cursor;
+          seenCursors.add(cursor);
+        } else {
+          break;
+        }
+      }
+
+      miruroWatchlistByHash = byHash;
+      miruroWatchlistByAniListId = byAniList;
+      miruroWatchlistFetchedAt = Date.now();
+      miruroWatchlistUnauthorizedAt = 0;
+
+      const curHash = getCurrentRouteHash() || routeHash;
+      const curAniListId = getAniListId() || anilistId;
+      const match = (curHash && byHash[curHash]) || (curAniListId && byAniList[String(curAniListId)]);
+      const isRewatch = Boolean(
+        match && (match.status === "REPEATING" || (typeof match.repeat === "number" && match.repeat > 0))
+      );
+
+      const keys = [curAniListId, ...(cacheKeys || [])];
+      const changed = setRewatchSource(keys, "miruroApi", isRewatch, true);
+      if (match && !hasLoggedTracker) {
+        hasLoggedTracker = true;
+        console.log(`[Miruro RPC] Watchlist status from Miruro account: ${match.status} (repeat=${match.repeat || 0})`);
+      }
+      if (changed) {
+        updatePresence();
+      }
+    } catch (_) {
+      // Fail safely when offline or blocked
+    } finally {
+      miruroWatchlistPending = false;
+    }
+  }
+
+  /* ── Miruro Account Linked Providers API (/api/account/providers) ── */
+  async function fetchMiruroAccountProviders(anilistId, cacheKeys, forceRefetch = false) {
+    if (miruroProvidersPending) return;
+    const now = Date.now();
+    if (miruroProvidersUnauthorizedAt && now - miruroProvidersUnauthorizedAt < REWATCH_CACHE_TTL_MS) return;
+    const minInterval = forceRefetch ? 15000 : 5 * 60 * 1000;
+    if (miruroProvidersFetchedAt && now - miruroProvidersFetchedAt < minInterval) return;
+
+    miruroProvidersPending = true;
+    try {
+      const resp = await fetch("/api/account/providers", {
+        method: "GET",
+        credentials: "same-origin",
+        cache: "no-store"
+      });
+      if (resp.status === 401 || resp.status === 403) {
+        miruroProvidersUnauthorizedAt = Date.now();
+        return;
+      }
+      if (!resp.ok) return;
+
+      const json = await resp.json();
+      const providers = Array.isArray(json?.data) ? json.data : (Array.isArray(json) ? json : []);
+      miruroProvidersFetchedAt = Date.now();
+      miruroProvidersUnauthorizedAt = 0;
+
+      const anilistProv = providers.find(
+        (p) => p && p.provider === "anilist" && p.connected && p.provider_user_id && /^\d+$/.test(String(p.provider_user_id))
+      );
+      if (anilistProv) {
+        linkedAniListUserId = String(anilistProv.provider_user_id);
+        console.log(`[Miruro RPC] Detected linked AniList user ID: ${linkedAniListUserId}`);
+        const curId = getAniListId() || anilistId;
+        if (curId) {
+          fetchPublicAniListEntry(linkedAniListUserId, curId, [curId, ...(cacheKeys || [])], forceRefetch);
+        }
+      }
+
+      const malProv = providers.find((p) => p && p.provider === "mal" && p.connected);
+      linkedMalConnected = Boolean(malProv);
+    } catch (_) {
+      // Fail safely
+    } finally {
+      miruroProvidersPending = false;
+    }
+  }
+
+  /* ── Public AniList MediaList Query (no OAuth token needed!) ── */
+  async function fetchPublicAniListEntry(userIdOrName, anilistId, cacheKeys, forceRefetch = false) {
+    if (!userIdOrName || !anilistId) return;
+    const target = String(userIdOrName).trim().replace(/^@/, "");
+    const mediaIdStr = String(anilistId);
+    if (!target || !/^\d+$/.test(mediaIdStr)) return;
+
+    const dedupeKey = `${target.toLowerCase()}:${mediaIdStr}`;
+    if (pendingPublicAniList.has(dedupeKey)) return;
+    const lastTs = lastPublicAniListCheck[dedupeKey] || 0;
+    const minInterval = forceRefetch ? 5000 : REWATCH_CACHE_TTL_MS;
+    if (Date.now() - lastTs < minInterval) return;
+
+    pendingPublicAniList.add(dedupeKey);
+    lastPublicAniListCheck[dedupeKey] = Date.now();
+
+    try {
+      let userIdNum = /^\d+$/.test(target) ? parseInt(target, 10) : resolvedAniListUserIds[target.toLowerCase()] || null;
+
+      if (!userIdNum) {
+        const uResp = await fetch("https://graphql.anilist.co", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({
+            query: `query ($name: String) { User(name: $name) { id } }`,
+            variables: { name: target }
+          })
+        });
+        const uJson = await uResp.json().catch(() => null);
+        const resolved = uJson?.data?.User?.id;
+        if (resolved) {
+          userIdNum = Number(resolved);
+          resolvedAniListUserIds[target.toLowerCase()] = userIdNum;
+        }
+      }
+
+      if (!userIdNum) return;
+
+      const resp = await fetch("https://graphql.anilist.co", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          query: `
+            query ($userId: Int, $mediaId: Int) {
+              MediaList(userId: $userId, mediaId: $mediaId, type: ANIME) {
+                status
+                progress
+                repeat
+              }
+            }
+          `,
+          variables: { userId: userIdNum, mediaId: parseInt(mediaIdStr, 10) }
+        })
+      });
+
+      const json = await resp.json().catch(() => null);
+      const entry = json?.data?.MediaList || null;
+      // Treat "Not Found" (404/no list entry) as valid authoritative false
+      const notFound = !entry && json?.errors?.some((e) => e.status === 404 || /not found/i.test(e.message || ""));
+      if (!entry && !notFound && !resp.ok) return;
+
+      const isRewatch = Boolean(
+        entry && (entry.status === "REPEATING" || (typeof entry.repeat === "number" && entry.repeat > 0))
+      );
+
+      const keys = [mediaIdStr, ...(cacheKeys || [])];
+      const changed = setRewatchSource(keys, "anilistPublic", isRewatch, true);
+      if (isRewatch) {
+        console.log(`[Miruro RPC] AniList public status for #${mediaIdStr}: ${entry.status} (repeat=${entry.repeat || 0})`);
+      }
+      if (changed) {
+        updatePresence();
+      }
+    } catch (_) {
+      // Fail safely
+    } finally {
+      pendingPublicAniList.delete(dedupeKey);
+    }
   }
 
   /* ── Clean Anime Title ─────────────────────────────────── */
@@ -698,9 +989,8 @@
           const isRewatch = Boolean(
             status?.is_rewatching || status?.status === "rewatching"
           );
-          const prev = getRewatchCacheEntry(cacheKeys);
-          setRewatchCacheEntry(cacheKeys, isRewatch, true);
-          if (!prev || prev.value !== isRewatch) {
+          const changed = setRewatchSource(cacheKeys, "malAuth", isRewatch, true);
+          if (changed) {
             updatePresence();
           }
         }
@@ -847,17 +1137,20 @@
       let rewatchChanged = false;
       const rKeys = [id, normOrig, normTitle, normSlug];
       if (usedValidAuth) {
-        const prev = getRewatchCacheEntry(rKeys);
         const isRewatch = Boolean(
           listEntry &&
           (listEntry.status === "REPEATING" || (typeof listEntry.repeat === "number" && listEntry.repeat > 0))
         );
-        setRewatchCacheEntry(rKeys, isRewatch, true);
-        if (!prev || prev.value !== isRewatch) {
-          rewatchChanged = true;
-        }
+        rewatchChanged = setRewatchSource(rKeys, "anilistAuth", isRewatch, true);
       } else if (auth && auth.provider === "mal" && auth.token && media.idMal) {
         checkMalListStatus(media.idMal, rKeys, auth.token, forceRefetch);
+      }
+
+      // If we just resolved an AniList ID from title search, also check public AniList
+      // (via configured username or Miruro's linked AniList provider) immediately.
+      const publicAniListTarget = configuredAniListUsername || linkedAniListUserId;
+      if (publicAniListTarget && !rewatchChanged) {
+        fetchPublicAniListEntry(publicAniListTarget, id, rKeys, forceRefetch);
       }
 
       let updated = false;
