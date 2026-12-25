@@ -355,12 +355,37 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // 2. Miruro Presence update
   if (message.type === "MIRURO_SET_PRESENCE") {
     activePresences.miruro = message.data;
-    activePlayback.miruro = message.data?.assets?.small_text?.toLowerCase() === "playing";
+    const miruroSmallText = message.data?.assets?.small_text?.toLowerCase() || "";
+    activePlayback.miruro = miruroSmallText === "playing" || miruroSmallText === "rewatching";
     lastActiveService = "miruro";
 
     chrome.storage.local.set({ miruro_lastPresence: message.data }).catch(() => {});
     syncDiscordActivity();
     sendResponse({ received: true });
+    return true;
+  }
+
+  // 2b. Check MyAnimeList user list status (avoids CORS in content script)
+  if (message.type === "CHECK_MAL_LIST_STATUS") {
+    const { malId, token } = message;
+    if (!malId || !token) {
+      sendResponse({ ok: false });
+      return false;
+    }
+
+    fetch(`https://api.myanimelist.net/v2/anime/${encodeURIComponent(malId)}?fields=my_list_status`, {
+      headers: { Authorization: `Bearer ${token}` }
+    })
+      .then(async (resp) => {
+        if (!resp.ok) {
+          sendResponse({ ok: false, status: resp.status });
+          return;
+        }
+        const json = await resp.json();
+        sendResponse({ ok: true, status: json?.my_list_status || null });
+      })
+      .catch(() => sendResponse({ ok: false }));
+
     return true;
   }
 

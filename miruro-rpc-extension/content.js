@@ -8,16 +8,129 @@
   // Only execute in top-level window
   if (window !== window.top) return;
 
-  const LOGO = "https://cdn.jsdelivr.net/gh/D4rkov/Miruro-RPC@main/assets/icon.png";
+  const LOGO = "https://cdn.jsdelivr.net/gh/DulinNethmira/miruro-discord-rpc@main/assets/icon.png";
   const PLAY_ICON = "https://cdn.rcd.gg/PreMiD/resources/play.png";
   const PAUSE_ICON = "https://cdn.rcd.gg/PreMiD/resources/pause.png";
   const browsingTimestamp = Math.floor(Date.now() / 1000);
+  const REWATCH_CACHE_TTL_MS = 60 * 1000;
+  const REFETCH_COOLDOWN_MS = 15 * 1000;
 
   const coverCache = {};
   const titleCache = {};
   const rewatchCache = {};
   const idCache = {};
+  const lastFetchTime = {};
+  const lastMalCheckTime = {};
+  const invalidAuthTime = {};
+  const pendingFetches = new Set();
+  const pendingMalFetches = new Set();
   let hasLoggedTracker = false;
+  let lastLoggedAuthFingerprint = null;
+
+  /* ── Safe Miruro Storage Reader (handles JSON-stringified values) ── */
+  function readMiruroStorage(key) {
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (raw == null) return null;
+      const trimmed = raw.trim();
+      if (!trimmed) return null;
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (typeof parsed === "string") {
+          const clean = parsed.trim();
+          return clean || null;
+        }
+        return parsed;
+      } catch (_) {
+        return trimmed.replace(/^"+|"+$/g, "").trim() || null;
+      }
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function getAuthFingerprint(auth) {
+    if (!auth || !auth.token) return "none";
+    const t = String(auth.token);
+    return `${auth.provider}:${t.length}:${t.slice(-6)}`;
+  }
+
+  function getCurrentRouteHash() {
+    const match = document.location.pathname.match(/\/(?:watch|info)\/([^/?#]+)/i);
+    return match ? match[1] : null;
+  }
+
+  function getCurrentShowCoverImg() {
+    const { pathname } = document.location;
+    const routeHash = getCurrentRouteHash();
+
+    // 1. On /watch pages, Miruro renders the active anime's poster inside .watch-show-cover
+    if (pathname.startsWith("/watch")) {
+      const coverAnchor = document.querySelector('a.watch-show-cover, [class*="watch-show-cover"]');
+      if (coverAnchor) {
+        const href = coverAnchor.getAttribute("href") || "";
+        // Guard against stale DOM during SPA route transitions
+        if (!routeHash || !href || href.includes(routeHash)) {
+          const img = coverAnchor.tagName === "IMG" ? coverAnchor : coverAnchor.querySelector("img");
+          if (img) return img;
+        }
+      }
+    }
+
+    // 2. On /info pages, check the main poster element
+    if (pathname.startsWith("/info")) {
+      const posterImg = document.querySelector('[class*="poster"] img, [data-testid*="poster"] img');
+      if (posterImg) return posterImg;
+    }
+
+    return null;
+  }
+
+  function extractImageSrc(img) {
+    if (!img) return null;
+    let src = img.currentSrc || img.src || img.getAttribute("src");
+    if (!src) return null;
+    if (src.includes("url=")) {
+      try {
+        const u = new URL(src, window.location.origin);
+        const rawUrl = u.searchParams.get("url");
+        if (rawUrl && rawUrl.startsWith("http")) src = rawUrl;
+      } catch (_) {}
+    }
+    return src;
+  }
+
+  function extractAniListIdFromUrl(url) {
+    if (!url || typeof url !== "string") return null;
+    const coverMatch = url.match(/\/anime\/cover\/(?:large|medium|small)\/bx(\d+)-/i);
+    if (coverMatch) return coverMatch[1];
+    const bannerMatch = url.match(/\/anime\/banner\/(\d+)-/i);
+    if (bannerMatch) return bannerMatch[1];
+    return null;
+  }
+
+  function setRewatchCacheEntry(keys, value, hasAuth) {
+    const entry = { value: Boolean(value), checkedAt: Date.now(), hasAuth: Boolean(hasAuth) };
+    for (const k of keys) {
+      if (k) rewatchCache[String(k)] = entry;
+    }
+  }
+
+  function getRewatchCacheEntry(keys) {
+    const now = Date.now();
+    for (const k of keys) {
+      if (!k) continue;
+      const entry = rewatchCache[String(k)];
+      if (!entry) continue;
+      const ttl = entry.hasAuth ? REWATCH_CACHE_TTL_MS : REFETCH_COOLDOWN_MS;
+      return {
+        value: entry.value,
+        stale: now - entry.checkedAt > ttl,
+        hasAuth: entry.hasAuth
+      };
+    }
+    return null;
+  }
 
   /* ── String Normalizer ─────────────────────────────────── */
   function normalizeStr(str) {
@@ -34,7 +147,6 @@
     }
     return null;
   }
-  const pendingFetches = new Set();
   let videoData = { currentTime: 0, duration: 0, paused: true };
   let boundMainVideo = null;
   let updateCounter = 0;
@@ -99,43 +211,46 @@
     const segmentMatch = pathname.match(/(?:^|\/)(\d{2,8})(?:\/|$)/);
     if (segmentMatch) return segmentMatch[1];
 
-    // 5. In-memory resolved slug or title mapping
+    // 5. Extract AniList ID directly from active show cover image (bx<id>-...)
+    const currentCoverImg = getCurrentShowCoverImg();
+    const currentCoverSrc = extractImageSrc(currentCoverImg);
+    const imgAniListId = extractAniListIdFromUrl(currentCoverSrc);
+    if (imgAniListId) {
+      const slug = getUrlSlug();
+      if (slug) idCache[normalizeStr(slug)] = imgAniListId;
+      return imgAniListId;
+    }
+
+    // 6. In-memory resolved slug or title mapping
     const slug = getUrlSlug();
     if (slug && idCache[normalizeStr(slug)]) return idCache[normalizeStr(slug)];
 
     const title = cleanTitle(document.title || "");
     if (title && idCache[normalizeStr(title)]) return idCache[normalizeStr(title)];
 
-    // 6. Look up in Miruro localStorage ("miruro:navigation:anime-ids", "priver:navigation")
+    // 7. Look up in Miruro legacy localStorage ("miruro:navigation:anime-ids", "priver:navigation")
     try {
-      const hashMatch = pathname.match(/\/(?:watch|info)\/([^/?#]+)/i);
-      const hash = hashMatch ? hashMatch[1] : null;
+      const hash = getCurrentRouteHash();
 
       if (hash && !/^\d+$/.test(hash)) {
-        const navIdsRaw = window.localStorage.getItem("miruro:navigation:anime-ids");
-        if (navIdsRaw) {
-          const navIds = JSON.parse(navIdsRaw);
-          if (typeof navIds === "object" && navIds !== null && navIds[hash]) {
-            const mapped = navIds[hash];
-            const numId = typeof mapped === "number" ? mapped : (mapped.anime_id || mapped.id || mapped.anilist_id);
-            if (numId) {
-              if (slug) idCache[normalizeStr(slug)] = String(numId);
-              return String(numId);
-            }
+        const navIds = readMiruroStorage("miruro:navigation:anime-ids");
+        if (typeof navIds === "object" && navIds !== null && navIds[hash]) {
+          const mapped = navIds[hash];
+          const numId = typeof mapped === "number" ? mapped : (mapped.anime_id || mapped.id || mapped.anilist_id);
+          if (numId) {
+            if (slug) idCache[normalizeStr(slug)] = String(numId);
+            return String(numId);
           }
         }
 
-        const priverNavRaw = window.localStorage.getItem("priver:navigation");
-        if (priverNavRaw) {
-          const pNav = JSON.parse(priverNavRaw);
-          const animeIds = pNav?.animeIds;
-          if (typeof animeIds === "object" && animeIds !== null && animeIds[hash]) {
-            const mapped = animeIds[hash];
-            const numId = typeof mapped === "number" ? mapped : (mapped.anime_id || mapped.id || mapped.anilist_id);
-            if (numId) {
-              if (slug) idCache[normalizeStr(slug)] = String(numId);
-              return String(numId);
-            }
+        const pNav = readMiruroStorage("priver:navigation");
+        const animeIds = pNav?.animeIds;
+        if (typeof animeIds === "object" && animeIds !== null && animeIds[hash]) {
+          const mapped = animeIds[hash];
+          const numId = typeof mapped === "number" ? mapped : (mapped.anime_id || mapped.id || mapped.anilist_id);
+          if (numId) {
+            if (slug) idCache[normalizeStr(slug)] = String(numId);
+            return String(numId);
           }
         }
       }
@@ -146,43 +261,54 @@
 
   /* ── Detect User's Connected Tracker (AniList or MAL) ── */
   function getConnectedTracker() {
-    try {
-      const provider = window.localStorage.getItem("miruro:auth:provider") || "";
-      const anilistToken = window.localStorage.getItem("miruro:auth:token");
-      const malToken = window.localStorage.getItem("miruro:auth:mal-token");
+    const rawProvider = readMiruroStorage("miruro:auth:provider");
+    const provider = typeof rawProvider === "string" ? rawProvider.toLowerCase() : "";
+    const rawAnilist = readMiruroStorage("miruro:auth:token");
+    const rawMal = readMiruroStorage("miruro:auth:mal-token");
 
-      if (provider === "mal" && malToken) {
-        return { name: "MyAnimeList", provider: "mal", token: malToken };
-      }
-      if (anilistToken) {
-        return { name: "AniList", provider: "anilist", token: anilistToken };
-      }
-      if (malToken) {
-        return { name: "MyAnimeList", provider: "mal", token: malToken };
-      }
-    } catch (_) {}
+    const anilistToken = typeof rawAnilist === "string" && rawAnilist.length > 0 ? rawAnilist : null;
+    const malToken = typeof rawMal === "string" && rawMal.length > 0 ? rawMal : null;
+
+    if (provider === "mal" && malToken) {
+      return { name: "MyAnimeList", provider: "mal", token: malToken };
+    }
+    if (provider === "anilist" && anilistToken) {
+      return { name: "AniList", provider: "anilist", token: anilistToken };
+    }
+    if (anilistToken) {
+      return { name: "AniList", provider: "anilist", token: anilistToken };
+    }
+    if (malToken) {
+      return { name: "MyAnimeList", provider: "mal", token: malToken };
+    }
     return null;
   }
 
   /* ── Check if Anime is in Rewatching / Repeating status ── */
-  function isAnimeRewatching(anilistId, animeTitle) {
+  function isAnimeRewatching(anilistId, animeTitle, forceRefetch = false) {
     const title = animeTitle || getAnimeTitleFromDocument();
     const normTitle = normalizeStr(title);
     const slug = getUrlSlug();
     const normSlug = normalizeStr(slug);
+    const cacheKeys = [anilistId, normTitle, normSlug];
+    const lookupKeys = anilistId ? [anilistId] : [normTitle, normSlug];
+    const auth = getConnectedTracker();
+    const authFp = getAuthFingerprint(auth);
 
-    // 1. In-memory cache
-    if (anilistId && rewatchCache[anilistId] !== undefined) {
-      return Boolean(rewatchCache[anilistId]);
+    // Trigger refetch if auth state changed (e.g., token finished loading)
+    if (authFp !== lastLoggedAuthFingerprint) {
+      lastLoggedAuthFingerprint = authFp;
+      forceRefetch = true;
     }
-    if (normTitle && rewatchCache[normTitle] !== undefined) {
-      return Boolean(rewatchCache[normTitle]);
-    }
-    if (normSlug && rewatchCache[normSlug] !== undefined) {
-      return Boolean(rewatchCache[normSlug]);
+
+    // 1. In-memory cache (with TTL so changes on AniList/Miruro propagate automatically)
+    const cached = getRewatchCacheEntry(lookupKeys);
+    if (cached && !cached.stale && !forceRefetch) {
+      return cached.value;
     }
 
     // 2. Check DOM elements (Miruro ListButtons component renders title/label with "Repeating" or "Rewatching")
+    let domRewatching = false;
     const domSelectors = [
       'button[title*="Repeating" i]',
       'button[title*="Rewatching" i]',
@@ -196,142 +322,135 @@
 
     for (const sel of domSelectors) {
       if (document.querySelector(sel)) {
-        if (anilistId) rewatchCache[anilistId] = true;
-        if (normTitle) rewatchCache[normTitle] = true;
-        if (normSlug) rewatchCache[normSlug] = true;
-        return true;
+        domRewatching = true;
+        break;
       }
     }
 
-    // Check list action buttons text content
-    const listBtns = document.querySelectorAll(
-      'button[class*="editList" i], button[class*="addButton" i], button[class*="list" i]'
-    );
-    for (const btn of listBtns) {
-      const text = (btn.textContent || btn.getAttribute("title") || btn.getAttribute("aria-label") || "").toLowerCase();
-      if (text.includes("repeating") || text.includes("rewatching")) {
-        if (anilistId) rewatchCache[anilistId] = true;
-        if (normTitle) rewatchCache[normTitle] = true;
-        if (normSlug) rewatchCache[normSlug] = true;
-        return true;
+    if (!domRewatching) {
+      const listBtns = document.querySelectorAll(
+        'button[class*="editList" i], button[class*="addButton" i], button[class*="list" i]'
+      );
+      for (const btn of listBtns) {
+        const text = (btn.textContent || btn.getAttribute("title") || btn.getAttribute("aria-label") || "").toLowerCase();
+        if (text.includes("repeating") || text.includes("rewatching")) {
+          domRewatching = true;
+          break;
+        }
       }
     }
 
-    // 3. Check TanStack Query Cache in window.localStorage ("miruro:cache:query-v2")
+    if (domRewatching) {
+      setRewatchCacheEntry(cacheKeys, true, false);
+      return true;
+    }
+
+    // 3. Check legacy TanStack Query Cache in window.localStorage ("miruro:cache:query-v2")
     try {
-      const cacheRaw = window.localStorage.getItem("miruro:cache:query-v2");
-      if (cacheRaw) {
-        const cache = JSON.parse(cacheRaw);
-        const queries = cache?.clientState?.queries;
-        if (Array.isArray(queries)) {
-          const targetIdNum = anilistId ? parseInt(anilistId, 10) : null;
-          for (const q of queries) {
-            const qKey = q?.queryKey;
-            if (!Array.isArray(qKey)) continue;
+      const cache = readMiruroStorage("miruro:cache:query-v2");
+      const queries = cache?.clientState?.queries;
+      if (Array.isArray(queries)) {
+        const targetIdNum = anilistId ? parseInt(anilistId, 10) : null;
+        for (const q of queries) {
+          const qKey = q?.queryKey;
+          if (!Array.isArray(qKey)) continue;
 
-            // AniList user-list
-            if (qKey[0] === "anilist" && qKey[1] === "user-list") {
-              const lists = q?.state?.data?.lists || [];
-              for (const list of lists) {
-                const isRepeatingList = list?.status === "REPEATING" || /rewatch|repeat/i.test(list?.name || "");
-                const entries = list?.entries || [];
-                for (const entry of entries) {
-                  const entryId = entry?.mediaId || entry?.media?.id || entry?.id;
-
-                  let matches = false;
-                  if (targetIdNum && entryId == targetIdNum) {
-                    matches = true;
-                  } else {
-                    const titles = [
-                      entry?.media?.title?.english,
-                      entry?.media?.title?.romaji,
-                      entry?.media?.title?.userPreferred,
-                      entry?.title
-                    ].filter(Boolean);
-                    matches = titles.some((t) => {
-                      const n = normalizeStr(t);
-                      return n && (n === normTitle || n === normSlug || n.includes(normTitle) || normTitle.includes(n));
-                    });
-                  }
-
-                  if (matches) {
-                    if (entryId) {
-                      idCache[normTitle] = String(entryId);
-                      idCache[normSlug] = String(entryId);
-                    }
-                    if (isRepeatingList || entry?.status === "REPEATING" || (entry?.repeat && entry.repeat > 0)) {
-                      if (entryId) rewatchCache[entryId] = true;
-                      if (normTitle) rewatchCache[normTitle] = true;
-                      if (normSlug) rewatchCache[normSlug] = true;
-                      return true;
-                    }
-                  }
-                }
-              }
-            }
-
-            // MAL user-list
-            if (qKey[0] === "mal" && qKey[1] === "user-list") {
-              const entries = q?.state?.data?.data || q?.state?.data?.list || [];
-              for (const item of entries) {
-                const node = item?.node || item;
-                const status = item?.list_status || item?.status;
-                const animeId = node?.id;
+          // AniList user-list
+          if (qKey[0] === "anilist" && qKey[1] === "user-list") {
+            const lists = q?.state?.data?.lists || [];
+            for (const list of lists) {
+              const isRepeatingList = list?.status === "REPEATING" || /rewatch|repeat/i.test(list?.name || "");
+              const entries = list?.entries || [];
+              for (const entry of entries) {
+                const entryId = entry?.mediaId || entry?.media?.id || entry?.id;
 
                 let matches = false;
-                if (targetIdNum && animeId == targetIdNum) {
+                if (targetIdNum && entryId == targetIdNum) {
                   matches = true;
                 } else {
-                  const titles = [node?.title, node?.alternative_titles?.en, node?.alternative_titles?.ja].filter(Boolean);
+                  const titles = [
+                    entry?.media?.title?.english,
+                    entry?.media?.title?.romaji,
+                    entry?.media?.title?.userPreferred,
+                    entry?.title
+                  ].filter(Boolean);
                   matches = titles.some((t) => {
                     const n = normalizeStr(t);
-                    return n && (n === normTitle || n === normSlug || n.includes(normTitle) || normTitle.includes(n));
+                    return n && (n === normTitle || n === normSlug || (normTitle && n.includes(normTitle)) || (normTitle && normTitle.includes(n)));
                   });
                 }
 
                 if (matches) {
-                  if (animeId) {
-                    idCache[normTitle] = String(animeId);
-                    idCache[normSlug] = String(animeId);
+                  if (entryId) {
+                    if (normTitle) idCache[normTitle] = String(entryId);
+                    if (normSlug) idCache[normSlug] = String(entryId);
                   }
-                  if (status?.is_rewatching || status?.status === "rewatching" || status === "rewatching") {
-                    if (animeId) rewatchCache[animeId] = true;
-                    if (normTitle) rewatchCache[normTitle] = true;
-                    if (normSlug) rewatchCache[normSlug] = true;
+                  if (isRepeatingList || entry?.status === "REPEATING" || (entry?.repeat && entry.repeat > 0)) {
+                    setRewatchCacheEntry([entryId, ...cacheKeys], true, true);
                     return true;
                   }
                 }
               }
             }
+          }
 
-            // Anime detail entry in query cache
-            if (qKey[0] === "catalog" && qKey[1] === "anime") {
-              const data = q?.state?.data;
-              const entry = data?.mediaListEntry || data?.entry;
-              const dId = data?.id;
+          // MAL user-list
+          if (qKey[0] === "mal" && qKey[1] === "user-list") {
+            const entries = q?.state?.data?.data || q?.state?.data?.list || [];
+            for (const item of entries) {
+              const node = item?.node || item;
+              const status = item?.list_status || item?.status;
+              const animeId = node?.id;
 
               let matches = false;
-              if (targetIdNum && (qKey[3] == targetIdNum || dId == targetIdNum)) {
+              if (targetIdNum && animeId == targetIdNum) {
                 matches = true;
               } else {
-                const titles = [data?.title?.english, data?.title?.romaji, data?.title?.userPreferred].filter(Boolean);
+                const titles = [node?.title, node?.alternative_titles?.en, node?.alternative_titles?.ja].filter(Boolean);
                 matches = titles.some((t) => {
                   const n = normalizeStr(t);
-                  return n && (n === normTitle || n === normSlug || n.includes(normTitle) || normTitle.includes(n));
+                  return n && (n === normTitle || n === normSlug || (normTitle && n.includes(normTitle)) || (normTitle && normTitle.includes(n)));
                 });
               }
 
               if (matches) {
-                if (dId) {
-                  idCache[normTitle] = String(dId);
-                  idCache[normSlug] = String(dId);
+                if (animeId) {
+                  if (normTitle) idCache[normTitle] = String(animeId);
+                  if (normSlug) idCache[normSlug] = String(animeId);
                 }
-                if (entry?.status === "REPEATING" || entry?.status === "rewatching" || (entry?.repeat && entry.repeat > 0)) {
-                  if (dId) rewatchCache[dId] = true;
-                  if (normTitle) rewatchCache[normTitle] = true;
-                  if (normSlug) rewatchCache[normSlug] = true;
+                if (status?.is_rewatching || status?.status === "rewatching" || status === "rewatching") {
+                  setRewatchCacheEntry([animeId, ...cacheKeys], true, true);
                   return true;
                 }
+              }
+            }
+          }
+
+          // Anime detail entry in query cache
+          if (qKey[0] === "catalog" && qKey[1] === "anime") {
+            const data = q?.state?.data;
+            const entry = data?.mediaListEntry || data?.entry;
+            const dId = data?.id;
+
+            let matches = false;
+            if (targetIdNum && (qKey[3] == targetIdNum || dId == targetIdNum)) {
+              matches = true;
+            } else {
+              const titles = [data?.title?.english, data?.title?.romaji, data?.title?.userPreferred].filter(Boolean);
+              matches = titles.some((t) => {
+                const n = normalizeStr(t);
+                return n && (n === normTitle || n === normSlug || (normTitle && n.includes(normTitle)) || (normTitle && normTitle.includes(n)));
+              });
+            }
+
+            if (matches) {
+              if (dId) {
+                if (normTitle) idCache[normTitle] = String(dId);
+                if (normSlug) idCache[normSlug] = String(dId);
+              }
+              if (entry?.status === "REPEATING" || entry?.status === "rewatching" || (entry?.repeat && entry.repeat > 0)) {
+                setRewatchCacheEntry([dId, ...cacheKeys], true, true);
+                return true;
               }
             }
           }
@@ -339,12 +458,15 @@
       }
     } catch (_) {}
 
-    // 4. Query AniList directly by title in background if not known yet
-    if (title && title !== "Anime" && title !== "Miruro") {
-      fetchAniListMedia(title, document.location.pathname, true);
+    // 4. Refresh AniList / MAL status in background (by exact ID first, otherwise by title)
+    if (anilistId) {
+      fetchAniListMedia(anilistId, document.location.pathname, false, forceRefetch);
+    } else if (title && title !== "Anime" && title !== "Miruro") {
+      fetchAniListMedia(title, document.location.pathname, true, forceRefetch);
     }
 
-    return false;
+    // Preserve previous cached value while revalidating so Discord doesn't flicker
+    return cached ? cached.value : false;
   }
 
   /* ── Clean Anime Title ─────────────────────────────────── */
@@ -513,51 +635,41 @@
     if (normTitle && coverCache[normTitle]) return coverCache[normTitle];
     if (coverCache[key]) return coverCache[key];
 
-    // 2. Fetch official extraLarge cover directly from AniList GraphQL
+    // 2. Prioritize the active show's cover image (.watch-show-cover on /watch, main poster on /info)
+    const activeCoverImg = getCurrentShowCoverImg();
+    const activeCoverSrc = extractImageSrc(activeCoverImg);
+    if (activeCoverSrc && isAnimeCoverUrl(activeCoverSrc)) {
+      const detectedId = extractAniListIdFromUrl(activeCoverSrc) || anilistId;
+      if (detectedId) coverCache[detectedId] = activeCoverSrc;
+      coverCache[key] = activeCoverSrc;
+      return activeCoverSrc;
+    }
+
+    // 3. Fetch official extraLarge cover directly from AniList GraphQL
     if (anilistId) {
       fetchAniListMedia(anilistId, key);
     } else if (animeTitle && animeTitle !== "Anime" && animeTitle !== "Miruro") {
       fetchAniListMedia(animeTitle, key, true);
     }
 
-    // 3. Scrape ONLY genuine anime poster images in the DOM
-    const validCoverSelectors = [
-      'img[src*="/anime/cover/"]',
-      'img[src*="anilist.co/file/anilistcdn/media/anime/cover"]',
-      'img[src*="myanimelist.net/images/anime/"]'
-    ];
+    // 4. Fallback: Scrape ONLY genuine anime poster images in the DOM
+    //    (Avoid matching random recommendation cards on /watch pages)
+    if (!document.location.pathname.startsWith("/watch")) {
+      const validCoverSelectors = [
+        'img[src*="/anime/cover/"]',
+        'img[src*="anilist.co/file/anilistcdn/media/anime/cover"]',
+        'img[src*="myanimelist.net/images/anime/"]'
+      ];
 
-    for (const sel of validCoverSelectors) {
-      const imgs = document.querySelectorAll(sel);
-      for (const img of imgs) {
-        let src = img.currentSrc || img.src || img.getAttribute("src");
-        if (!src) continue;
-
-        if (src.includes("url=")) {
-          try {
-            const u = new URL(src, window.location.origin);
-            const rawUrl = u.searchParams.get("url");
-            if (rawUrl && rawUrl.startsWith("http")) src = rawUrl;
-          } catch (_) {}
-        }
-
-        if (isAnimeCoverUrl(src)) {
-          if (anilistId) coverCache[anilistId] = src;
-          coverCache[key] = src;
-          return src;
-        }
-      }
-    }
-
-    // 4. On /info page, check the main poster element
-    if (document.location.pathname.startsWith("/info")) {
-      const posterImg = document.querySelector('[class*="poster"] img, [data-testid*="poster"] img');
-      if (posterImg) {
-        let src = posterImg.currentSrc || posterImg.src || posterImg.getAttribute("src");
-        if (src && isAnimeCoverUrl(src)) {
-          if (anilistId) coverCache[anilistId] = src;
-          coverCache[key] = src;
-          return src;
+      for (const sel of validCoverSelectors) {
+        const imgs = document.querySelectorAll(sel);
+        for (const img of imgs) {
+          const src = extractImageSrc(img);
+          if (src && isAnimeCoverUrl(src)) {
+            if (anilistId) coverCache[anilistId] = src;
+            coverCache[key] = src;
+            return src;
+          }
         }
       }
     }
@@ -565,77 +677,150 @@
     return LOGO;
   }
 
-  /* ── Fetch official Cover & Title from AniList GraphQL ─── */
-  async function fetchAniListMedia(idOrTitle, cacheKey, isSearch = false) {
-    if (!idOrTitle || pendingFetches.has(String(idOrTitle))) return;
-    pendingFetches.add(String(idOrTitle));
+  /* ── Check MAL List Status via Background Worker ───────── */
+  function checkMalListStatus(malId, cacheKeys, token, forceRefetch = false) {
+    if (!malId || !token) return;
+    const malKey = String(malId);
+    if (pendingMalFetches.has(malKey)) return;
+    const lastTs = lastMalCheckTime[malKey] || 0;
+    if (!forceRefetch && Date.now() - lastTs < REWATCH_CACHE_TTL_MS) return;
+
+    pendingMalFetches.add(malKey);
+    lastMalCheckTime[malKey] = Date.now();
 
     try {
-      const auth = getConnectedTracker();
+      chrome.runtime.sendMessage(
+        { type: "CHECK_MAL_LIST_STATUS", malId: malId, token: token },
+        (res) => {
+          pendingMalFetches.delete(malKey);
+          if (chrome.runtime.lastError || !res || !res.ok) return;
+          const status = res.status;
+          const isRewatch = Boolean(
+            status?.is_rewatching || status?.status === "rewatching"
+          );
+          const prev = getRewatchCacheEntry(cacheKeys);
+          setRewatchCacheEntry(cacheKeys, isRewatch, true);
+          if (!prev || prev.value !== isRewatch) {
+            updatePresence();
+          }
+        }
+      );
+    } catch (_) {
+      pendingMalFetches.delete(malKey);
+    }
+  }
+
+  /* ── Fetch official Cover, Title & Rewatch Status from AniList GraphQL ─── */
+  async function fetchAniListMedia(idOrTitle, cacheKey, isSearch = false, forceRefetch = false) {
+    if (!idOrTitle) return;
+    const rawKey = String(idOrTitle);
+    const auth = getConnectedTracker();
+    const authFp = getAuthFingerprint(auth);
+    const fetchKey = `${isSearch ? "s" : "i"}:${normalizeStr(rawKey) || rawKey}`;
+    const cacheKeyWithAuth = `${fetchKey}:${authFp}`;
+
+    if (pendingFetches.has(fetchKey)) return;
+
+    const lastTs = lastFetchTime[cacheKeyWithAuth] || 0;
+    const hasCover = Boolean(coverCache[cacheKey] || coverCache[rawKey] || coverCache[normalizeStr(rawKey)]);
+    const minCooldown = forceRefetch ? 3000 : (auth && auth.provider === "anilist" ? REWATCH_CACHE_TTL_MS : (hasCover ? REWATCH_CACHE_TTL_MS : REFETCH_COOLDOWN_MS));
+    if (Date.now() - lastTs < minCooldown) return;
+
+    pendingFetches.add(fetchKey);
+    lastFetchTime[cacheKeyWithAuth] = Date.now();
+
+    const isNumeric = /^\d+$/.test(rawKey) && !isSearch;
+    const query = isNumeric
+      ? `
+        query ($id: Int) {
+          Media(id: $id, type: ANIME) {
+            id
+            idMal
+            title {
+              english
+              romaji
+              userPreferred
+            }
+            coverImage {
+              extraLarge
+              large
+            }
+            mediaListEntry {
+              status
+              progress
+              repeat
+            }
+          }
+        }
+      `
+      : `
+        query ($search: String) {
+          Media(search: $search, type: ANIME) {
+            id
+            idMal
+            title {
+              english
+              romaji
+              userPreferred
+            }
+            coverImage {
+              extraLarge
+              large
+            }
+            mediaListEntry {
+              status
+              progress
+              repeat
+            }
+          }
+        }
+      `;
+
+    const variables = isNumeric
+      ? { id: parseInt(rawKey, 10) }
+      : { search: rawKey };
+
+    async function doRequest(withAuth) {
       const headers = {
         "Content-Type": "application/json",
         Accept: "application/json"
       };
-      if (auth && auth.provider === "anilist" && auth.token) {
+      if (withAuth && auth && auth.provider === "anilist" && auth.token) {
         headers.Authorization = `Bearer ${auth.token}`;
       }
-
-      const isNumeric = /^\d+$/.test(String(idOrTitle)) && !isSearch;
-      const query = isNumeric
-        ? `
-          query ($id: Int) {
-            Media(id: $id, type: ANIME) {
-              id
-              title {
-                english
-                romaji
-                userPreferred
-              }
-              coverImage {
-                extraLarge
-                large
-              }
-              mediaListEntry {
-                status
-                progress
-                repeat
-              }
-            }
-          }
-        `
-        : `
-          query ($search: String) {
-            Media(search: $search, type: ANIME) {
-              id
-              title {
-                english
-                romaji
-                userPreferred
-              }
-              coverImage {
-                extraLarge
-                large
-              }
-              mediaListEntry {
-                status
-                progress
-                repeat
-              }
-            }
-          }
-        `;
-
-      const variables = isNumeric
-        ? { id: parseInt(idOrTitle, 10) }
-        : { search: String(idOrTitle) };
-
       const resp = await fetch("https://graphql.anilist.co", {
         method: "POST",
         headers: headers,
         body: JSON.stringify({ query, variables })
       });
+      let json = null;
+      try {
+        json = await resp.json();
+      } catch (_) {}
+      return { resp, json };
+    }
 
-      const json = await resp.json();
+    try {
+      const hasAniListToken = Boolean(auth && auth.provider === "anilist" && auth.token);
+      const tokenRecentlyRejected = hasAniListToken && (Date.now() - (invalidAuthTime[authFp] || 0) < REWATCH_CACHE_TTL_MS);
+      const usingAniListAuth = hasAniListToken && !tokenRecentlyRejected;
+      let { resp, json } = await doRequest(usingAniListAuth);
+      let usedValidAuth = usingAniListAuth && resp.ok && !json?.errors?.length;
+
+      // If AniList rejected the auth token (e.g. expired/invalid), retry unauthenticated
+      // so cover art, title, and AniList/MAL IDs still resolve instead of breaking completely.
+      if (usingAniListAuth && (!resp.ok || !json?.data?.Media)) {
+        const errMsg = json?.errors?.[0]?.message || `HTTP ${resp.status}`;
+        if (resp.status === 400 || resp.status === 401 || /invalid token|unauthenticated/i.test(errMsg)) {
+          invalidAuthTime[authFp] = Date.now();
+        }
+        console.warn(`[Miruro RPC] AniList authenticated query failed (${errMsg}); retrying without auth for metadata.`);
+        const fallback = await doRequest(false);
+        resp = fallback.resp;
+        json = fallback.json;
+        usedValidAuth = false;
+      }
+
       const media = json?.data?.Media;
       if (!media) return;
 
@@ -644,42 +829,61 @@
       const title = media.title?.english || media.title?.romaji || media.title?.userPreferred;
       const listEntry = media.mediaListEntry;
 
-      const normOrig = normalizeStr(String(idOrTitle));
+      const normOrig = normalizeStr(rawKey);
       const normTitle = normalizeStr(title);
+      const slug = getUrlSlug();
+      const normSlug = normalizeStr(slug);
 
-      idCache[normOrig] = id;
-      idCache[normTitle] = id;
+      if (normOrig) idCache[normOrig] = id;
+      if (normTitle) idCache[normTitle] = id;
+      if (normSlug) idCache[normSlug] = id;
 
-      if (listEntry) {
-        if (listEntry.status === "REPEATING" || (listEntry.repeat && listEntry.repeat > 0)) {
-          rewatchCache[id] = true;
-          rewatchCache[normOrig] = true;
-          rewatchCache[normTitle] = true;
+      // Mark both ID and search keys as freshly fetched so resolving ID from title
+      // doesn't immediately trigger a duplicate request for the same anime.
+      const now = Date.now();
+      lastFetchTime[`i:${id}:${authFp}`] = now;
+      if (normTitle) lastFetchTime[`s:${normTitle}:${authFp}`] = now;
+
+      let rewatchChanged = false;
+      const rKeys = [id, normOrig, normTitle, normSlug];
+      if (usedValidAuth) {
+        const prev = getRewatchCacheEntry(rKeys);
+        const isRewatch = Boolean(
+          listEntry &&
+          (listEntry.status === "REPEATING" || (typeof listEntry.repeat === "number" && listEntry.repeat > 0))
+        );
+        setRewatchCacheEntry(rKeys, isRewatch, true);
+        if (!prev || prev.value !== isRewatch) {
+          rewatchChanged = true;
         }
+      } else if (auth && auth.provider === "mal" && auth.token && media.idMal) {
+        checkMalListStatus(media.idMal, rKeys, auth.token, forceRefetch);
       }
 
       let updated = false;
-      if (cover) {
+      if (cover && coverCache[id] !== cover) {
         coverCache[cacheKey] = cover;
         coverCache[id] = cover;
-        coverCache[normOrig] = cover;
-        coverCache[normTitle] = cover;
+        if (normOrig) coverCache[normOrig] = cover;
+        if (normTitle) coverCache[normTitle] = cover;
         updated = true;
+      } else if (cover) {
+        coverCache[cacheKey] = cover;
       }
-      if (title) {
+      if (title && titleCache[id] !== title) {
         titleCache[id] = title;
-        titleCache[normOrig] = title;
-        titleCache[normTitle] = title;
+        if (normOrig) titleCache[normOrig] = title;
+        if (normTitle) titleCache[normTitle] = title;
         updated = true;
       }
 
-      if (updated || listEntry) {
+      if (updated || rewatchChanged) {
         updatePresence();
       }
     } catch (_) {
       // Fail safely
     } finally {
-      pendingFetches.delete(String(idOrTitle));
+      pendingFetches.delete(fetchKey);
     }
   }
 
@@ -695,7 +899,8 @@
   /* ═══════════════════════════════════════════════════════
    *  CORE: updatePresence()
    * ═══════════════════════════════════════════════════════ */
-  async function updatePresence() {
+  async function updatePresence(options = {}) {
+    const forceRefetch = Boolean(options && options.forceRefetch);
     const currentUpdate = ++updateCounter;
 
     const { pathname, search, href } = document.location;
@@ -734,7 +939,7 @@
       activity.details = animeTitle;
 
       const anilistId = getAniListId();
-      const isRewatching = isAnimeRewatching(anilistId, animeTitle);
+      const isRewatching = isAnimeRewatching(anilistId, animeTitle, forceRefetch);
       const connectedTracker = getConnectedTracker();
       if (connectedTracker && !hasLoggedTracker) {
         hasLoggedTracker = true;
@@ -819,7 +1024,7 @@
 
       activity.details = animeTitle || "Viewing Anime";
       const infoId = getAniListId();
-      const isInfoRewatching = isAnimeRewatching(infoId, animeTitle);
+      const isInfoRewatching = isAnimeRewatching(infoId, animeTitle, forceRefetch);
       activity.state = isInfoRewatching ? "Rewatching Anime Details" : "Viewing Anime Details";
 
       if (settings.cover && coverArt) {
@@ -955,7 +1160,7 @@
         updatePresence();
       }
     } else if (message.type === "FORCE_PRESENCE_SYNC") {
-      updatePresence();
+      updatePresence({ forceRefetch: true });
     }
   });
 
@@ -987,7 +1192,11 @@
 
   window.addEventListener("popstate", onLocationChange);
   window.addEventListener("miruro:routechange", onLocationChange);
-  window.addEventListener("storage", () => { updatePresence(); });
+  window.addEventListener("storage", () => { updatePresence({ forceRefetch: true }); });
+  window.addEventListener("focus", () => { updatePresence({ forceRefetch: true }); });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) updatePresence({ forceRefetch: true });
+  });
 
   // MutationObserver for DOM changes, title updates, route changes
   let lastHref = document.location.href;
