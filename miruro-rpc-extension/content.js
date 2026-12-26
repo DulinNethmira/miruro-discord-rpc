@@ -592,8 +592,9 @@
           if (entry && entry.anime_id) {
             byHash[String(entry.anime_id)] = entry;
           }
-          if (entry && entry.anilist_id) {
-            byAniList[String(entry.anilist_id)] = entry;
+          const entryAniListId = entry && (entry.anilist_id || entry.anilistId || entry.media_id || entry.mediaId);
+          if (entryAniListId) {
+            byAniList[String(entryAniListId)] = entry;
           }
         }
 
@@ -613,8 +614,13 @@
       const curHash = getCurrentRouteHash() || routeHash;
       const curAniListId = getAniListId() || anilistId;
       const match = (curHash && byHash[curHash]) || (curAniListId && byAniList[String(curAniListId)]);
+      const matchStatus = match ? String(match.status || "").toUpperCase() : "";
       const isRewatch = Boolean(
-        match && (match.status === "REPEATING" || (typeof match.repeat === "number" && match.repeat > 0))
+        match && (
+          matchStatus === "REPEATING" ||
+          matchStatus.includes("REWATCH") ||
+          (typeof match.repeat === "number" && match.repeat > 0)
+        )
       );
 
       const keys = [curAniListId, ...(cacheKeys || [])];
@@ -660,7 +666,12 @@
       miruroProvidersUnauthorizedAt = 0;
 
       const anilistProv = providers.find(
-        (p) => p && p.provider === "anilist" && p.connected && p.provider_user_id && /^\d+$/.test(String(p.provider_user_id))
+        (p) =>
+          p &&
+          String(p.provider || "").toLowerCase() === "anilist" &&
+          p.connected !== false &&
+          p.provider_user_id &&
+          /^\d+$/.test(String(p.provider_user_id))
       );
       if (anilistProv) {
         linkedAniListUserId = String(anilistProv.provider_user_id);
@@ -671,7 +682,9 @@
         }
       }
 
-      const malProv = providers.find((p) => p && p.provider === "mal" && p.connected);
+      const malProv = providers.find(
+        (p) => p && String(p.provider || "").toLowerCase() === "mal" && p.connected !== false
+      );
       linkedMalConnected = Boolean(malProv);
     } catch (_) {
       // Fail safely
@@ -1239,6 +1252,23 @@
         console.log(`[Miruro RPC] Connected Tracker: ${connectedTracker.name} (${connectedTracker.provider})`);
         try { chrome.storage.local.set({ miruro_tracker: connectedTracker.name }).catch(() => {}); } catch (_) {}
       }
+
+      // Save lightweight rewatch diagnostic info (no tokens) for popup status display
+      try {
+        const rewatchEntry = anilistId ? rewatchCache[String(anilistId)] : null;
+        chrome.storage.local.set({
+          miruro_rewatch_debug: {
+            anilistId: anilistId || null,
+            routeHash: getCurrentRouteHash() || null,
+            isRewatching: Boolean(isRewatching),
+            sources: rewatchEntry?.sources || {},
+            linkedAniListUserId: linkedAniListUserId || null,
+            configuredUsername: configuredAniListUsername || null,
+            localTracker: connectedTracker ? connectedTracker.name : null,
+            updatedAt: Date.now()
+          }
+        }).catch(() => {});
+      } catch (_) {}
 
       if (isRewatching) {
         activity.state = episodeNum

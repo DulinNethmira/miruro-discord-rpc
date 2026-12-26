@@ -29,6 +29,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const miruroOptCover = document.getElementById("miruroOptCover");
   const miruroOptButtons = document.getElementById("miruroOptButtons");
   const miruroAnilistUsername = document.getElementById("miruroAnilistUsername");
+  const miruroRewatchStatus = document.getElementById("miruroRewatchStatus");
 
   // VidBox Panel Elements
   const vidboxPreviewPoster = document.getElementById("vidboxPreviewPoster");
@@ -69,6 +70,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     "miruro_cover",
     "miruro_buttons",
     "miruro_anilist_username",
+    "miruro_rewatch_debug",
     "miruro_lastPresence",
     // VidBox
     "vidbox_enabled",
@@ -157,6 +159,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   // Initial connection & previews
   updateDiscordStatus(Boolean(data.discordConnected), data.discordUser, !data.discordConnected);
   updateMiruroPreview(data.miruro_lastPresence || (data.lastPresence?.name?.includes("Miruro") ? data.lastPresence : null), miruroEnabled);
+  updateMiruroRewatchStatus(data.miruro_rewatch_debug);
   updateVidboxPreview(data.vidbox_lastPresence, vidboxEnabled);
   updateCinejoyPreview(data.cinejoy_lastPresence, cinejoyEnabled);
 
@@ -316,9 +319,10 @@ document.addEventListener("DOMContentLoaded", async () => {
           updateDiscordStatus(Boolean(res.discordConnected), res.discordUser);
         });
       }
-      if (changes.miruro_lastPresence || changes.miruro_enabled) {
-        chrome.storage.local.get(["miruro_lastPresence", "miruro_enabled"], (res) => {
+      if (changes.miruro_lastPresence || changes.miruro_enabled || changes.miruro_rewatch_debug) {
+        chrome.storage.local.get(["miruro_lastPresence", "miruro_enabled", "miruro_rewatch_debug"], (res) => {
           updateMiruroPreview(res.miruro_lastPresence, res.miruro_enabled !== false);
+          updateMiruroRewatchStatus(res.miruro_rewatch_debug);
         });
       }
       if (changes.vidbox_lastPresence || changes.vidbox_enabled) {
@@ -354,6 +358,38 @@ document.addEventListener("DOMContentLoaded", async () => {
       statusDot.classList.add("disconnected");
       statusText.textContent = "Bridge Offline — Run setup-bridge.bat";
       statusText.style.color = "#f87171";
+    }
+  }
+
+  function updateMiruroRewatchStatus(debug) {
+    if (!miruroRewatchStatus) return;
+    if (!debug || !debug.anilistId) {
+      miruroRewatchStatus.textContent = "Fallback if AniList isn't linked directly in Miruro.";
+      miruroRewatchStatus.style.color = "#64748b";
+      return;
+    }
+
+    const activeSources = Object.entries(debug.sources || {})
+      .filter(([, v]) => v === true)
+      .map(([k]) => k);
+
+    if (debug.isRewatching) {
+      const via = activeSources.length ? activeSources.join(", ") : "auto";
+      miruroRewatchStatus.textContent = `Rewatching detected (#${debug.anilistId} via ${via})`;
+      miruroRewatchStatus.style.color = "#c084fc";
+      return;
+    }
+
+    const hasTracker = Boolean(debug.linkedAniListUserId || debug.configuredUsername || debug.localTracker);
+    if (!hasTracker) {
+      miruroRewatchStatus.textContent = "No AniList/MAL link found — enter your AniList username above.";
+      miruroRewatchStatus.style.color = "#fbbf24";
+    } else {
+      const sourceLabel = debug.configuredUsername
+        ? `@${debug.configuredUsername}`
+        : (debug.linkedAniListUserId ? `ID ${debug.linkedAniListUserId}` : debug.localTracker);
+      miruroRewatchStatus.textContent = `Checked #${debug.anilistId} (${sourceLabel}): not marked Rewatching.`;
+      miruroRewatchStatus.style.color = "#94a3b8";
     }
   }
 
