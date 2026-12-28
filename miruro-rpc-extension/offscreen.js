@@ -155,6 +155,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       socket.send(JSON.stringify({ cmd: "SET_CONFIG", clientId: message.clientId }));
     }
     sendResponse({ success: true });
+  } else if (message.type === "RECONNECT_BRIDGE") {
+    connectToBridge();
+    sendResponse({ reconnecting: true });
   } else if (
     message.type === "GET_DISCORD_STATUS" ||
     message.type === "CHECK_DISCORD_STATUS" ||

@@ -1,14 +1,15 @@
 {
   "manifest_version": 3,
   "name": "Miruro, VidBox & Cinejoy Discord RPC",
-  "version": "1.3.0",
-  "description": "Standalone Manifest V3 Chrome Extension providing live, permanent Discord Rich Presence for Miruro, VidBox & Cinejoy directly through local Discord RPC.",
+  "version": "2.0.0",
+  "description": "Premium Manifest V3 Chrome Extension providing live Discord Rich Presence, watch stats, history, privacy controls, and rewatching detection for Miruro, VidBox & Cinejoy.",
   "icons": {
     "16": "icons/icon-16.png",
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
   },
   "permissions": [
+    "alarms",
     "declarativeNetRequest",
     "offscreen",
     "storage",
@@ -80,6 +81,14 @@
       "run_at": "document_start"
     }
   ],
+  "commands": {
+    "toggle-presence": {
+      "suggested_key": {
+        "default": "Alt+Shift+P"
+      },
+      "description": "Toggle Discord Rich Presence privacy pause on/off"
+    }
+  },
   "action": {
     "default_title": "Miruro, VidBox & Cinejoy Discord RPC",
     "default_popup": "popup.html",

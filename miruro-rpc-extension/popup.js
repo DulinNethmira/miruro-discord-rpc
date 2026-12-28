@@ -1,199 +1,272 @@
 /**
- * Miruro, VidBox & Cinejoy Discord Rich Presence — Popup Controller
- * Manages tri-service tabs (Miruro / VidBox / Cinejoy), previews, preferences, and custom Discord IDs.
+ * Stream Discord Rich Presence v2.0 — Popup Control Center
+ * Manages Miruro, VidBox, Cinejoy tabs, live Discord card previews, watch stats/history, and privacy controls.
  */
 
 const DEFAULT_APP_ID = "1563994278965813358";
 
-document.addEventListener("DOMContentLoaded", async () => {
-  // Tab Elements
-  const tabBtnMiruro = document.getElementById("tabBtnMiruro");
-  const tabBtnVidbox = document.getElementById("tabBtnVidbox");
-  const tabBtnCinejoy = document.getElementById("tabBtnCinejoy");
-  const panelMiruro = document.getElementById("panelMiruro");
-  const panelVidbox = document.getElementById("panelVidbox");
-  const panelCinejoy = document.getElementById("panelCinejoy");
+function formatDuration(totalSec) {
+  const sec = Math.max(0, Math.floor(Number(totalSec) || 0));
+  if (sec < 60) return sec > 0 ? `${sec}s` : "0m";
+  const mins = Math.floor(sec / 60);
+  if (mins < 60) return `${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  return remMins > 0 ? `${hrs}h ${remMins}m` : `${hrs}h`;
+}
 
-  // Connection Status Elements
+function formatClock(totalSec) {
+  const sec = Math.max(0, Math.floor(Number(totalSec) || 0));
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  const pad = (n) => String(n).padStart(2, "0");
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+}
+
+function formatRelativeTime(ts) {
+  if (!ts) return "";
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return "Just now";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay === 1) return "Yesterday";
+  return `${diffDay}d ago`;
+}
+
+function getTodayKey() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+document.addEventListener("DOMContentLoaded", async () => {
+  // Header & Shared
+  const btnGlobalPause = document.getElementById("btnGlobalPause");
+  const globalPauseLabel = document.getElementById("globalPauseLabel");
+  const btnReconnect = document.getElementById("btnReconnect");
   const statusDot = document.getElementById("statusDot");
   const statusText = document.getElementById("statusText");
 
-  // Miruro Panel Elements
-  const miruroPreviewPoster = document.getElementById("miruroPreviewPoster");
-  const miruroPreviewTitle = document.getElementById("miruroPreviewTitle");
-  const miruroPreviewDesc = document.getElementById("miruroPreviewDesc");
-  const miruroPreviewBadge = document.getElementById("miruroPreviewBadge");
-  const miruroMasterSwitch = document.getElementById("miruroMasterSwitch");
-  const miruroOptBrowsing = document.getElementById("miruroOptBrowsing");
-  const miruroOptTimestamps = document.getElementById("miruroOptTimestamps");
-  const miruroOptCover = document.getElementById("miruroOptCover");
-  const miruroOptButtons = document.getElementById("miruroOptButtons");
+  // Tabs
+  const tabs = {
+    miruro: { btn: document.getElementById("tabBtnMiruro"), panel: document.getElementById("panelMiruro") },
+    vidbox: { btn: document.getElementById("tabBtnVidbox"), panel: document.getElementById("panelVidbox") },
+    cinejoy: { btn: document.getElementById("tabBtnCinejoy"), panel: document.getElementById("panelCinejoy") },
+    stats: { btn: document.getElementById("tabBtnStats"), panel: document.getElementById("panelStats") }
+  };
+
+  // Service preview DOM map
+  const serviceEls = {
+    miruro: {
+      fallbackIcon: "icons/icon-48.png",
+      label: "Miruro",
+      verb: document.getElementById("miruroPreviewVerb"),
+      badge: document.getElementById("miruroPreviewBadge"),
+      poster: document.getElementById("miruroPreviewPoster"),
+      subicon: document.getElementById("miruroPreviewSubicon"),
+      title: document.getElementById("miruroPreviewTitle"),
+      desc: document.getElementById("miruroPreviewDesc"),
+      progressWrap: document.getElementById("miruroProgressWrap"),
+      progressFill: document.getElementById("miruroProgressFill"),
+      timeElapsed: document.getElementById("miruroTimeElapsed"),
+      timeTotal: document.getElementById("miruroTimeTotal"),
+      buttonsWrap: document.getElementById("miruroButtonsWrap"),
+      masterSwitch: document.getElementById("miruroMasterSwitch"),
+      optBrowsing: document.getElementById("miruroOptBrowsing"),
+      optTimestamps: document.getElementById("miruroOptTimestamps"),
+      optCover: document.getElementById("miruroOptCover"),
+      optButtons: document.getElementById("miruroOptButtons")
+    },
+    vidbox: {
+      fallbackIcon: "icons/vidbox-icon.png",
+      label: "VidBox",
+      verb: document.getElementById("vidboxPreviewVerb"),
+      badge: document.getElementById("vidboxPreviewBadge"),
+      poster: document.getElementById("vidboxPreviewPoster"),
+      subicon: document.getElementById("vidboxPreviewSubicon"),
+      title: document.getElementById("vidboxPreviewTitle"),
+      desc: document.getElementById("vidboxPreviewDesc"),
+      progressWrap: document.getElementById("vidboxProgressWrap"),
+      progressFill: document.getElementById("vidboxProgressFill"),
+      timeElapsed: document.getElementById("vidboxTimeElapsed"),
+      timeTotal: document.getElementById("vidboxTimeTotal"),
+      buttonsWrap: document.getElementById("vidboxButtonsWrap"),
+      masterSwitch: document.getElementById("vidboxMasterSwitch"),
+      optBrowsing: document.getElementById("vidboxOptBrowsing"),
+      optTimestamps: document.getElementById("vidboxOptTimestamps"),
+      optCover: document.getElementById("vidboxOptCover"),
+      optButtons: document.getElementById("vidboxOptButtons")
+    },
+    cinejoy: {
+      fallbackIcon: "icons/cinejoy-icon.png",
+      label: "Cinejoy",
+      verb: document.getElementById("cinejoyPreviewVerb"),
+      badge: document.getElementById("cinejoyPreviewBadge"),
+      poster: document.getElementById("cinejoyPreviewPoster"),
+      subicon: document.getElementById("cinejoyPreviewSubicon"),
+      title: document.getElementById("cinejoyPreviewTitle"),
+      desc: document.getElementById("cinejoyPreviewDesc"),
+      progressWrap: document.getElementById("cinejoyProgressWrap"),
+      progressFill: document.getElementById("cinejoyProgressFill"),
+      timeElapsed: document.getElementById("cinejoyTimeElapsed"),
+      timeTotal: document.getElementById("cinejoyTimeTotal"),
+      buttonsWrap: document.getElementById("cinejoyButtonsWrap"),
+      masterSwitch: document.getElementById("cinejoyMasterSwitch"),
+      optBrowsing: document.getElementById("cinejoyOptBrowsing"),
+      optTimestamps: document.getElementById("cinejoyOptTimestamps"),
+      optCover: document.getElementById("cinejoyOptCover"),
+      optButtons: document.getElementById("cinejoyOptButtons")
+    }
+  };
+
+  // Miruro rewatch extras
   const miruroAnilistUsername = document.getElementById("miruroAnilistUsername");
   const miruroRewatchStatus = document.getElementById("miruroRewatchStatus");
 
-  // VidBox Panel Elements
-  const vidboxPreviewPoster = document.getElementById("vidboxPreviewPoster");
-  const vidboxPreviewTitle = document.getElementById("vidboxPreviewTitle");
-  const vidboxPreviewDesc = document.getElementById("vidboxPreviewDesc");
-  const vidboxPreviewBadge = document.getElementById("vidboxPreviewBadge");
-  const vidboxMasterSwitch = document.getElementById("vidboxMasterSwitch");
-  const vidboxOptBrowsing = document.getElementById("vidboxOptBrowsing");
-  const vidboxOptTimestamps = document.getElementById("vidboxOptTimestamps");
-  const vidboxOptCover = document.getElementById("vidboxOptCover");
-  const vidboxOptButtons = document.getElementById("vidboxOptButtons");
+  // Stats & Advanced elements
+  const statTotalTime = document.getElementById("statTotalTime");
+  const statTodayTime = document.getElementById("statTodayTime");
+  const statSessions = document.getElementById("statSessions");
+  const statStreak = document.getElementById("statStreak");
+  const segMiruro = document.getElementById("segMiruro");
+  const segVidbox = document.getElementById("segVidbox");
+  const segCinejoy = document.getElementById("segCinejoy");
+  const legMiruro = document.getElementById("legMiruro");
+  const legVidbox = document.getElementById("legVidbox");
+  const legCinejoy = document.getElementById("legCinejoy");
+  const historyList = document.getElementById("historyList");
+  const btnClearHistory = document.getElementById("btnClearHistory");
+  const styleButtons = Array.from(document.querySelectorAll("#styleGroup .seg-btn"));
+  const selectIdleClear = document.getElementById("selectIdleClear");
 
-  // Cinejoy Panel Elements
-  const cinejoyPreviewPoster = document.getElementById("cinejoyPreviewPoster");
-  const cinejoyPreviewTitle = document.getElementById("cinejoyPreviewTitle");
-  const cinejoyPreviewDesc = document.getElementById("cinejoyPreviewDesc");
-  const cinejoyPreviewBadge = document.getElementById("cinejoyPreviewBadge");
-  const cinejoyMasterSwitch = document.getElementById("cinejoyMasterSwitch");
-  const cinejoyOptBrowsing = document.getElementById("cinejoyOptBrowsing");
-  const cinejoyOptTimestamps = document.getElementById("cinejoyOptTimestamps");
-  const cinejoyOptCover = document.getElementById("cinejoyOptCover");
-  const cinejoyOptButtons = document.getElementById("cinejoyOptButtons");
-
-  // Discord Configuration Elements
+  // Discord Config
   const inputUserId = document.getElementById("inputUserId");
   const inputAppId = document.getElementById("inputAppId");
   const btnSaveConfig = document.getElementById("btnSaveConfig");
   const btnResetConfig = document.getElementById("btnResetConfig");
   const saveFeedback = document.getElementById("saveFeedback");
 
-  // Load preferences and state from storage
+  // Track active timestamps for live ticking preview bars
+  const activeTimestamps = {
+    miruro: null,
+    vidbox: null,
+    cinejoy: null
+  };
+
+  // Load state from storage
   const data = await chrome.storage.local.get([
     "activeTab",
-    // Miruro
-    "miruro_enabled",
-    "miruro_browsing",
-    "miruro_timestamps",
-    "miruro_cover",
-    "miruro_buttons",
-    "miruro_anilist_username",
-    "miruro_rewatch_debug",
-    "miruro_lastPresence",
-    // VidBox
-    "vidbox_enabled",
-    "vidbox_browsing",
-    "vidbox_timestamps",
-    "vidbox_cover",
-    "vidbox_buttons",
-    "vidbox_lastPresence",
-    // Cinejoy
-    "cinejoy_enabled",
-    "cinejoy_browsing",
-    "cinejoy_timestamps",
-    "cinejoy_cover",
-    "cinejoy_buttons",
-    "cinejoy_lastPresence",
-    // Legacy Miruro fallbacks
-    "enabled",
-    "browsing",
-    "timestamps",
-    "cover",
-    "buttons",
-    "lastPresence",
-    // Shared
-    "discordUserId",
-    "discordAppId",
-    "discordConnected",
-    "discordPort",
-    "discordUser"
+    "globalPaused",
+    "activityStyle",
+    "idleClearMinutes",
+    "miruro_enabled", "miruro_browsing", "miruro_timestamps", "miruro_cover", "miruro_buttons",
+    "miruro_anilist_username", "miruro_rewatch_debug", "miruro_lastPresence",
+    "vidbox_enabled", "vidbox_browsing", "vidbox_timestamps", "vidbox_cover", "vidbox_buttons", "vidbox_lastPresence",
+    "cinejoy_enabled", "cinejoy_browsing", "cinejoy_timestamps", "cinejoy_cover", "cinejoy_buttons", "cinejoy_lastPresence",
+    "enabled", "browsing", "timestamps", "cover", "buttons", "lastPresence",
+    "discordUserId", "discordAppId", "discordConnected", "discordUser",
+    "watchStats", "watchHistory"
   ]);
 
-  // Tab activation
-  const activeTab = data.activeTab || "miruro";
-  switchTab(activeTab);
-
-  tabBtnMiruro.addEventListener("click", () => switchTab("miruro"));
-  tabBtnVidbox.addEventListener("click", () => switchTab("vidbox"));
-  tabBtnCinejoy.addEventListener("click", () => switchTab("cinejoy"));
-
-  function switchTab(tab) {
-    const isMiruro = tab === "miruro";
-    const isVidbox = tab === "vidbox";
-    const isCinejoy = tab === "cinejoy";
-
-    tabBtnMiruro.classList.toggle("active", isMiruro);
-    tabBtnVidbox.classList.toggle("active", isVidbox);
-    tabBtnCinejoy.classList.toggle("active", isCinejoy);
-
-    panelMiruro.classList.toggle("active", isMiruro);
-    panelVidbox.classList.toggle("active", isVidbox);
-    panelCinejoy.classList.toggle("active", isCinejoy);
-
-    chrome.storage.local.set({ activeTab: tab });
-  }
-
-  // Populate Miruro controls
-  const miruroEnabled = data.miruro_enabled !== undefined ? data.miruro_enabled : (data.enabled !== false);
-  miruroMasterSwitch.checked = miruroEnabled;
-  miruroOptBrowsing.checked = data.miruro_browsing !== undefined ? data.miruro_browsing : (data.browsing !== false);
-  miruroOptTimestamps.checked = data.miruro_timestamps !== undefined ? data.miruro_timestamps : (data.timestamps !== false);
-  miruroOptCover.checked = data.miruro_cover !== undefined ? data.miruro_cover : (data.cover !== false);
-  miruroOptButtons.checked = data.miruro_buttons !== undefined ? data.miruro_buttons : (data.buttons !== false);
-  if (miruroAnilistUsername) {
-    miruroAnilistUsername.value = data.miruro_anilist_username || "";
-  }
-
-  // Populate VidBox controls
-  const vidboxEnabled = data.vidbox_enabled !== undefined ? data.vidbox_enabled : true;
-  vidboxMasterSwitch.checked = vidboxEnabled;
-  vidboxOptBrowsing.checked = data.vidbox_browsing !== undefined ? data.vidbox_browsing : true;
-  vidboxOptTimestamps.checked = data.vidbox_timestamps !== undefined ? data.vidbox_timestamps : true;
-  vidboxOptCover.checked = data.vidbox_cover !== undefined ? data.vidbox_cover : true;
-  vidboxOptButtons.checked = data.vidbox_buttons !== undefined ? data.vidbox_buttons : true;
-
-  // Populate Cinejoy controls
-  const cinejoyEnabled = data.cinejoy_enabled !== undefined ? data.cinejoy_enabled : true;
-  cinejoyMasterSwitch.checked = cinejoyEnabled;
-  cinejoyOptBrowsing.checked = data.cinejoy_browsing !== undefined ? data.cinejoy_browsing : true;
-  cinejoyOptTimestamps.checked = data.cinejoy_timestamps !== undefined ? data.cinejoy_timestamps : true;
-  cinejoyOptCover.checked = data.cinejoy_cover !== undefined ? data.cinejoy_cover : true;
-  cinejoyOptButtons.checked = data.cinejoy_buttons !== undefined ? data.cinejoy_buttons : true;
-
-  // Discord Configuration
-  inputUserId.value = data.discordUserId || "";
-  inputAppId.value = data.discordAppId || "";
-
-  // Initial connection & previews
-  updateDiscordStatus(Boolean(data.discordConnected), data.discordUser, !data.discordConnected);
-  updateMiruroPreview(data.miruro_lastPresence || (data.lastPresence?.name?.includes("Miruro") ? data.lastPresence : null), miruroEnabled);
-  updateMiruroRewatchStatus(data.miruro_rewatch_debug);
-  updateVidboxPreview(data.vidbox_lastPresence, vidboxEnabled);
-  updateCinejoyPreview(data.cinejoy_lastPresence, cinejoyEnabled);
-
-  // Ping background service worker to ensure offscreen is alive & sync status
-  chrome.runtime.sendMessage({ type: "CHECK_DISCORD_STATUS" }, (res) => {
-    if (res && res.connected) {
-      updateDiscordStatus(true, res.user);
+  // Tab switcher
+  function switchTab(tabKey) {
+    const chosen = tabs[tabKey] ? tabKey : "miruro";
+    for (const [k, obj] of Object.entries(tabs)) {
+      const isAct = k === chosen;
+      obj.btn.classList.toggle("active", isAct);
+      obj.panel.classList.toggle("active", isAct);
     }
+    chrome.storage.local.set({ activeTab: chosen });
+  }
+
+  for (const [k, obj] of Object.entries(tabs)) {
+    obj.btn.addEventListener("click", () => switchTab(k));
+  }
+  switchTab(data.activeTab || "miruro");
+
+  // Global Privacy Pause button
+  let isGlobalPaused = Boolean(data.globalPaused);
+  function renderGlobalPauseUI(paused) {
+    isGlobalPaused = Boolean(paused);
+    btnGlobalPause.classList.toggle("muted", isGlobalPaused);
+    globalPauseLabel.textContent = isGlobalPaused ? "MUTED" : "LIVE";
+  }
+  renderGlobalPauseUI(isGlobalPaused);
+
+  btnGlobalPause.addEventListener("click", () => {
+    const next = !isGlobalPaused;
+    renderGlobalPauseUI(next);
+    chrome.storage.local.set({ globalPaused: next });
   });
 
-  // ── Miruro Event Listeners ─────────────────────────────────
-  miruroMasterSwitch.addEventListener("change", () => {
-    const isEnabled = miruroMasterSwitch.checked;
-    chrome.storage.local.set({ miruro_enabled: isEnabled, enabled: isEnabled });
-    chrome.storage.local.get(["miruro_lastPresence"], (res) => {
-      updateMiruroPreview(res.miruro_lastPresence, isEnabled);
+  // Manual Reconnect / Sync button
+  btnReconnect.addEventListener("click", () => {
+    btnReconnect.textContent = "...";
+    chrome.runtime.sendMessage({ type: "RECONNECT_BRIDGE" }).catch(() => {});
+    chrome.runtime.sendMessage({ type: "FORCE_PRESENCE_SYNC" }).catch(() => {});
+    setTimeout(() => {
+      btnReconnect.textContent = "↻ Sync";
+    }, 900);
+  });
+
+  // Populate Service Toggles
+  const miruroEnabled = data.miruro_enabled !== undefined ? data.miruro_enabled : (data.enabled !== false);
+  serviceEls.miruro.masterSwitch.checked = miruroEnabled;
+  serviceEls.miruro.optBrowsing.checked = data.miruro_browsing !== undefined ? data.miruro_browsing : (data.browsing !== false);
+  serviceEls.miruro.optTimestamps.checked = data.miruro_timestamps !== undefined ? data.miruro_timestamps : (data.timestamps !== false);
+  serviceEls.miruro.optCover.checked = data.miruro_cover !== undefined ? data.miruro_cover : (data.cover !== false);
+  serviceEls.miruro.optButtons.checked = data.miruro_buttons !== undefined ? data.miruro_buttons : (data.buttons !== false);
+  if (miruroAnilistUsername) miruroAnilistUsername.value = data.miruro_anilist_username || "";
+
+  const vidboxEnabled = data.vidbox_enabled !== undefined ? data.vidbox_enabled : true;
+  serviceEls.vidbox.masterSwitch.checked = vidboxEnabled;
+  serviceEls.vidbox.optBrowsing.checked = data.vidbox_browsing !== undefined ? data.vidbox_browsing : true;
+  serviceEls.vidbox.optTimestamps.checked = data.vidbox_timestamps !== undefined ? data.vidbox_timestamps : true;
+  serviceEls.vidbox.optCover.checked = data.vidbox_cover !== undefined ? data.vidbox_cover : true;
+  serviceEls.vidbox.optButtons.checked = data.vidbox_buttons !== undefined ? data.vidbox_buttons : true;
+
+  const cinejoyEnabled = data.cinejoy_enabled !== undefined ? data.cinejoy_enabled : true;
+  serviceEls.cinejoy.masterSwitch.checked = cinejoyEnabled;
+  serviceEls.cinejoy.optBrowsing.checked = data.cinejoy_browsing !== undefined ? data.cinejoy_browsing : true;
+  serviceEls.cinejoy.optTimestamps.checked = data.cinejoy_timestamps !== undefined ? data.cinejoy_timestamps : true;
+  serviceEls.cinejoy.optCover.checked = data.cinejoy_cover !== undefined ? data.cinejoy_cover : true;
+  serviceEls.cinejoy.optButtons.checked = data.cinejoy_buttons !== undefined ? data.cinejoy_buttons : true;
+
+  // Bind Service Event Listeners
+  function bindServiceControls(svc, legacyMirror = false) {
+    const els = serviceEls[svc];
+    els.masterSwitch.addEventListener("change", () => {
+      const val = els.masterSwitch.checked;
+      const update = { [`${svc}_enabled`]: val };
+      if (legacyMirror) update.enabled = val;
+      chrome.storage.local.set(update);
+      chrome.storage.local.get([`${svc}_lastPresence`], (res) => {
+        renderServicePreview(svc, res[`${svc}_lastPresence`], val);
+      });
     });
-  });
 
-  miruroOptBrowsing.addEventListener("change", () => {
-    chrome.storage.local.set({ miruro_browsing: miruroOptBrowsing.checked, browsing: miruroOptBrowsing.checked });
-  });
+    const optMap = [
+      ["optBrowsing", "browsing"],
+      ["optTimestamps", "timestamps"],
+      ["optCover", "cover"],
+      ["optButtons", "buttons"]
+    ];
+    for (const [elKey, key] of optMap) {
+      els[elKey].addEventListener("change", () => {
+        const val = els[elKey].checked;
+        const update = { [`${svc}_${key}`]: val };
+        if (legacyMirror) update[key] = val;
+        chrome.storage.local.set(update);
+      });
+    }
+  }
 
-  miruroOptTimestamps.addEventListener("change", () => {
-    chrome.storage.local.set({ miruro_timestamps: miruroOptTimestamps.checked, timestamps: miruroOptTimestamps.checked });
-  });
-
-  miruroOptCover.addEventListener("change", () => {
-    chrome.storage.local.set({ miruro_cover: miruroOptCover.checked, cover: miruroOptCover.checked });
-  });
-
-  miruroOptButtons.addEventListener("change", () => {
-    chrome.storage.local.set({ miruro_buttons: miruroOptButtons.checked, buttons: miruroOptButtons.checked });
-  });
+  bindServiceControls("miruro", true);
+  bindServiceControls("vidbox", false);
+  bindServiceControls("cinejoy", false);
 
   if (miruroAnilistUsername) {
     miruroAnilistUsername.addEventListener("change", () => {
@@ -205,57 +278,32 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   }
 
-  // ── VidBox Event Listeners ─────────────────────────────────
-  vidboxMasterSwitch.addEventListener("change", () => {
-    const isEnabled = vidboxMasterSwitch.checked;
-    chrome.storage.local.set({ vidbox_enabled: isEnabled });
-    chrome.storage.local.get(["vidbox_lastPresence"], (res) => {
-      updateVidboxPreview(res.vidbox_lastPresence, isEnabled);
+  // Activity Display Style selector
+  const initialStyle = data.activityStyle || "detailed";
+  function renderStyleButtons(activeStyle) {
+    for (const btn of styleButtons) {
+      btn.classList.toggle("active", btn.dataset.style === activeStyle);
+    }
+  }
+  renderStyleButtons(initialStyle);
+  for (const btn of styleButtons) {
+    btn.addEventListener("click", () => {
+      const st = btn.dataset.style;
+      renderStyleButtons(st);
+      chrome.storage.local.set({ activityStyle: st });
     });
+  }
+
+  // Auto-Clear When Paused dropdown
+  selectIdleClear.value = String(data.idleClearMinutes || 0);
+  selectIdleClear.addEventListener("change", () => {
+    chrome.storage.local.set({ idleClearMinutes: Number(selectIdleClear.value) || 0 });
   });
 
-  vidboxOptBrowsing.addEventListener("change", () => {
-    chrome.storage.local.set({ vidbox_browsing: vidboxOptBrowsing.checked });
-  });
+  // Discord Config fields
+  inputUserId.value = data.discordUserId || "";
+  inputAppId.value = data.discordAppId || "";
 
-  vidboxOptTimestamps.addEventListener("change", () => {
-    chrome.storage.local.set({ vidbox_timestamps: vidboxOptTimestamps.checked });
-  });
-
-  vidboxOptCover.addEventListener("change", () => {
-    chrome.storage.local.set({ vidbox_cover: vidboxOptCover.checked });
-  });
-
-  vidboxOptButtons.addEventListener("change", () => {
-    chrome.storage.local.set({ vidbox_buttons: vidboxOptButtons.checked });
-  });
-
-  // ── Cinejoy Event Listeners ────────────────────────────────
-  cinejoyMasterSwitch.addEventListener("change", () => {
-    const isEnabled = cinejoyMasterSwitch.checked;
-    chrome.storage.local.set({ cinejoy_enabled: isEnabled });
-    chrome.storage.local.get(["cinejoy_lastPresence"], (res) => {
-      updateCinejoyPreview(res.cinejoy_lastPresence, isEnabled);
-    });
-  });
-
-  cinejoyOptBrowsing.addEventListener("change", () => {
-    chrome.storage.local.set({ cinejoy_browsing: cinejoyOptBrowsing.checked });
-  });
-
-  cinejoyOptTimestamps.addEventListener("change", () => {
-    chrome.storage.local.set({ cinejoy_timestamps: cinejoyOptTimestamps.checked });
-  });
-
-  cinejoyOptCover.addEventListener("change", () => {
-    chrome.storage.local.set({ cinejoy_cover: cinejoyOptCover.checked });
-  });
-
-  cinejoyOptButtons.addEventListener("change", () => {
-    chrome.storage.local.set({ cinejoy_buttons: cinejoyOptButtons.checked });
-  });
-
-  // ── Save Custom Discord IDs ────────────────────────────────
   btnSaveConfig.addEventListener("click", () => {
     const userId = inputUserId.value.trim().replace(/\D/g, "");
     const appId = inputAppId.value.trim().replace(/\D/g, "");
@@ -273,72 +321,105 @@ document.addEventListener("DOMContentLoaded", async () => {
       chrome.runtime.sendMessage({
         type: "UPDATE_CONFIG",
         clientId: appId || DEFAULT_APP_ID,
-        userId: userId
+        userId
       }).catch(() => {});
-
       chrome.runtime.sendMessage({ type: "FORCE_PRESENCE_SYNC" }).catch(() => {});
-
-      saveFeedback.textContent = "Settings saved!";
-      saveFeedback.style.display = "block";
-      setTimeout(() => {
-        saveFeedback.style.display = "none";
-      }, 2500);
+      showFeedback("Settings saved!");
     });
   });
 
-  // Reset to default configuration
   btnResetConfig.addEventListener("click", () => {
     inputUserId.value = "";
     inputAppId.value = "";
-
-    chrome.storage.local.set({
-      discordUserId: "",
-      discordAppId: ""
-    }, () => {
+    chrome.storage.local.set({ discordUserId: "", discordAppId: "" }, () => {
       chrome.runtime.sendMessage({
         type: "UPDATE_CONFIG",
         clientId: DEFAULT_APP_ID,
         userId: ""
       }).catch(() => {});
-
       chrome.runtime.sendMessage({ type: "FORCE_PRESENCE_SYNC" }).catch(() => {});
-
-      saveFeedback.textContent = "Reset to default Application ID!";
-      saveFeedback.style.display = "block";
-      setTimeout(() => {
-        saveFeedback.style.display = "none";
-      }, 2500);
+      showFeedback("Reset to default App ID!");
     });
   });
 
-  // Watch for storage changes
+  btnClearHistory.addEventListener("click", () => {
+    chrome.runtime.sendMessage({ type: "CLEAR_WATCH_HISTORY" }, () => {
+      renderStatsAndHistory(null, []);
+    });
+  });
+
+  function showFeedback(text) {
+    saveFeedback.textContent = text;
+    saveFeedback.style.display = "block";
+    setTimeout(() => { saveFeedback.style.display = "none"; }, 2400);
+  }
+
+  // Initial Renders
+  updateDiscordStatus(Boolean(data.discordConnected), data.discordUser, !data.discordConnected);
+  renderServicePreview("miruro", data.miruro_lastPresence || (data.lastPresence?.name?.includes("Miruro") ? data.lastPresence : null), miruroEnabled);
+  renderServicePreview("vidbox", data.vidbox_lastPresence, vidboxEnabled);
+  renderServicePreview("cinejoy", data.cinejoy_lastPresence, cinejoyEnabled);
+  updateMiruroRewatchStatus(data.miruro_rewatch_debug);
+  renderStatsAndHistory(data.watchStats, data.watchHistory);
+
+  chrome.runtime.sendMessage({ type: "CHECK_DISCORD_STATUS" }, (res) => {
+    if (res && res.connected) updateDiscordStatus(true, res.user);
+  });
+
+  // Live ticking progress bars (every 1s)
+  function tickProgressBars() {
+    const now = Math.floor(Date.now() / 1000);
+    for (const svc of ["miruro", "vidbox", "cinejoy"]) {
+      const ts = activeTimestamps[svc];
+      const els = serviceEls[svc];
+      if (!ts || !ts.start || !ts.end || ts.end <= ts.start) {
+        els.progressWrap.classList.remove("visible");
+        continue;
+      }
+      const total = ts.end - ts.start;
+      const elapsed = Math.min(total, Math.max(0, now - ts.start));
+      const pct = total > 0 ? (elapsed / total) * 100 : 0;
+      els.progressWrap.classList.add("visible");
+      els.progressFill.style.width = `${pct.toFixed(1)}%`;
+      els.timeElapsed.textContent = formatClock(elapsed);
+      els.timeTotal.textContent = formatClock(total);
+    }
+  }
+  tickProgressBars();
+  setInterval(tickProgressBars, 1000);
+
+  // Live storage listener
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === "local") {
-      if (changes.discordConnected || changes.discordUser) {
-        chrome.storage.local.get(["discordConnected", "discordUser"], (res) => {
-          updateDiscordStatus(Boolean(res.discordConnected), res.discordUser);
-        });
-      }
-      if (changes.miruro_lastPresence || changes.miruro_enabled || changes.miruro_rewatch_debug) {
-        chrome.storage.local.get(["miruro_lastPresence", "miruro_enabled", "miruro_rewatch_debug"], (res) => {
-          updateMiruroPreview(res.miruro_lastPresence, res.miruro_enabled !== false);
-          updateMiruroRewatchStatus(res.miruro_rewatch_debug);
-        });
-      }
-      if (changes.vidbox_lastPresence || changes.vidbox_enabled) {
-        chrome.storage.local.get(["vidbox_lastPresence", "vidbox_enabled"], (res) => {
-          updateVidboxPreview(res.vidbox_lastPresence, res.vidbox_enabled !== false);
-        });
-      }
-      if (changes.cinejoy_lastPresence || changes.cinejoy_enabled) {
-        chrome.storage.local.get(["cinejoy_lastPresence", "cinejoy_enabled"], (res) => {
-          updateCinejoyPreview(res.cinejoy_lastPresence, res.cinejoy_enabled !== false);
-        });
-      }
+    if (area !== "local") return;
+    if (changes.globalPaused) renderGlobalPauseUI(changes.globalPaused.newValue);
+    if (changes.discordConnected || changes.discordUser) {
+      chrome.storage.local.get(["discordConnected", "discordUser"], (res) => {
+        updateDiscordStatus(Boolean(res.discordConnected), res.discordUser);
+      });
+    }
+    if (changes.miruro_lastPresence || changes.miruro_enabled || changes.miruro_rewatch_debug) {
+      chrome.storage.local.get(["miruro_lastPresence", "miruro_enabled", "miruro_rewatch_debug"], (res) => {
+        renderServicePreview("miruro", res.miruro_lastPresence, res.miruro_enabled !== false);
+        updateMiruroRewatchStatus(res.miruro_rewatch_debug);
+      });
+    }
+    if (changes.vidbox_lastPresence || changes.vidbox_enabled) {
+      chrome.storage.local.get(["vidbox_lastPresence", "vidbox_enabled"], (res) => {
+        renderServicePreview("vidbox", res.vidbox_lastPresence, res.vidbox_enabled !== false);
+      });
+    }
+    if (changes.cinejoy_lastPresence || changes.cinejoy_enabled) {
+      chrome.storage.local.get(["cinejoy_lastPresence", "cinejoy_enabled"], (res) => {
+        renderServicePreview("cinejoy", res.cinejoy_lastPresence, res.cinejoy_enabled !== false);
+      });
+    }
+    if (changes.watchStats || changes.watchHistory) {
+      chrome.storage.local.get(["watchStats", "watchHistory"], (res) => {
+        renderStatsAndHistory(res.watchStats, res.watchHistory);
+      });
     }
   });
 
-  // Direct status message receiver
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg.type === "DISCORD_STATUS_UPDATE") {
       updateDiscordStatus(Boolean(msg.connected), msg.user ? msg.user.username : null);
@@ -349,7 +430,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     statusDot.className = "status-dot";
     if (connected) {
       statusDot.classList.add("connected");
-      statusText.textContent = username ? `Connected to Discord (@${username})` : "Connected to Discord (Bridge Online)";
+      statusText.textContent = username ? `Connected as @${username}` : "Discord Connected • Port 19890";
       statusText.style.color = "#4ade80";
     } else if (connecting) {
       statusText.textContent = "Connecting to Bridge...";
@@ -365,7 +446,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (!miruroRewatchStatus) return;
     if (!debug || !debug.anilistId) {
       miruroRewatchStatus.textContent = "Fallback if AniList isn't linked directly in Miruro.";
-      miruroRewatchStatus.style.color = "#64748b";
+      miruroRewatchStatus.style.color = "#5d667a";
       return;
     }
 
@@ -389,153 +470,164 @@ document.addEventListener("DOMContentLoaded", async () => {
         ? `@${debug.configuredUsername}`
         : (debug.linkedAniListUserId ? `ID ${debug.linkedAniListUserId}` : debug.localTracker);
       miruroRewatchStatus.textContent = `Checked #${debug.anilistId} (${sourceLabel}): not marked Rewatching.`;
-      miruroRewatchStatus.style.color = "#94a3b8";
+      miruroRewatchStatus.style.color = "#8b95ab";
     }
   }
 
-  function updateMiruroPreview(presence, enabled) {
+  function renderServicePreview(svc, presence, enabled) {
+    const els = serviceEls[svc];
+    activeTimestamps[svc] = null;
+    els.progressWrap.classList.remove("visible");
+    els.buttonsWrap.classList.remove("visible");
+    els.buttonsWrap.textContent = "";
+    els.subicon.classList.remove("visible");
+
     if (!enabled) {
-      miruroPreviewPoster.src = "icons/icon-48.png";
-      miruroPreviewTitle.textContent = "Miruro Presence Disabled";
-      miruroPreviewDesc.textContent = "Toggle switch above to enable";
-      miruroPreviewBadge.className = "preview-badge badge-idle";
-      miruroPreviewBadge.textContent = "DISABLED";
+      els.poster.src = els.fallbackIcon;
+      els.verb.textContent = `${els.label} Disabled`;
+      els.title.textContent = `${els.label} Presence Disabled`;
+      els.desc.textContent = "Toggle switch below to enable";
+      els.badge.className = "preview-badge badge-idle";
+      els.badge.textContent = "OFF";
       return;
     }
 
     if (!presence) {
-      miruroPreviewPoster.src = "icons/icon-48.png";
-      miruroPreviewTitle.textContent = "No Active Anime";
-      miruroPreviewDesc.textContent = "Open Miruro to start";
-      miruroPreviewBadge.className = "preview-badge badge-idle";
-      miruroPreviewBadge.textContent = "IDLE";
+      els.poster.src = els.fallbackIcon;
+      els.verb.textContent = `Idle on ${els.label}`;
+      els.title.textContent = svc === "miruro" ? "No Active Anime" : "No Active Movie / TV";
+      els.desc.textContent = `Open ${els.label} to start`;
+      els.badge.className = "preview-badge badge-idle";
+      els.badge.textContent = "IDLE";
       return;
     }
 
-    miruroPreviewPoster.src = presence.assets?.large_image || "icons/icon-48.png";
-    miruroPreviewTitle.textContent = presence.details || presence.name || "Miruro";
-    miruroPreviewDesc.textContent = presence.state || "Active";
+    els.poster.src = presence.assets?.large_image || els.fallbackIcon;
+    els.title.textContent = presence.details || presence.name || els.label;
+    els.desc.textContent = presence.state || "Active";
+    els.verb.textContent = presence.name && presence.name !== els.label
+      ? `Watching ${presence.name}`
+      : `On ${els.label}`;
 
-    miruroPreviewBadge.className = "preview-badge";
-    const smallText = presence.assets?.small_text?.toLowerCase();
+    if (presence.assets?.small_image) {
+      els.subicon.src = presence.assets.small_image;
+      els.subicon.classList.add("visible");
+    }
 
-    if (
-      presence.state?.toLowerCase().includes("rewatching") ||
-      smallText?.includes("rewatching")
-    ) {
-      miruroPreviewBadge.classList.add("badge-rewatching");
-      miruroPreviewBadge.textContent = "REWATCHING";
+    const smallText = (presence.assets?.small_text || "").toLowerCase();
+    const stateText = (presence.state || "").toLowerCase();
+    const detailsText = (presence.details || "").toLowerCase();
+
+    els.badge.className = "preview-badge";
+    if (stateText.includes("rewatching") || smallText.includes("rewatching")) {
+      els.badge.classList.add("badge-rewatching");
+      els.badge.textContent = smallText.includes("paused") ? "PAUSED • REWATCH" : "REWATCHING";
     } else if (smallText === "playing") {
-      miruroPreviewBadge.classList.add("badge-playing");
-      miruroPreviewBadge.textContent = "PLAYING";
-    } else if (smallText === "paused") {
-      miruroPreviewBadge.classList.add("badge-paused");
-      miruroPreviewBadge.textContent = "PAUSED";
-    } else if (
-      presence.details?.toLowerCase().includes("browsing") ||
-      presence.details?.toLowerCase().includes("viewing")
-    ) {
-      miruroPreviewBadge.classList.add("badge-browsing");
-      miruroPreviewBadge.textContent = "BROWSING";
+      els.badge.classList.add("badge-playing");
+      els.badge.textContent = "PLAYING";
+    } else if (smallText.includes("paused")) {
+      els.badge.classList.add("badge-paused");
+      els.badge.textContent = "PAUSED";
+    } else if (detailsText.includes("browsing") || detailsText.includes("viewing") || stateText.includes("details")) {
+      els.badge.classList.add("badge-browsing");
+      els.badge.textContent = "BROWSING";
     } else {
-      miruroPreviewBadge.classList.add("badge-idle");
-      miruroPreviewBadge.textContent = "ACTIVE";
+      els.badge.classList.add("badge-idle");
+      els.badge.textContent = "ACTIVE";
+    }
+
+    if (presence.timestamps?.start && presence.timestamps?.end) {
+      activeTimestamps[svc] = presence.timestamps;
+      tickProgressBars();
+    }
+
+    if (Array.isArray(presence.buttons) && presence.buttons.length > 0) {
+      for (const b of presence.buttons.slice(0, 2)) {
+        const pill = document.createElement("div");
+        pill.className = "dc-btn-pill";
+        pill.textContent = b.label || "Open";
+        els.buttonsWrap.appendChild(pill);
+      }
+      els.buttonsWrap.classList.add("visible");
     }
   }
 
-  function updateVidboxPreview(presence, enabled) {
-    if (!enabled) {
-      vidboxPreviewPoster.src = "icons/vidbox-icon.png";
-      vidboxPreviewTitle.textContent = "VidBox Presence Disabled";
-      vidboxPreviewDesc.textContent = "Toggle switch above to enable";
-      vidboxPreviewBadge.className = "preview-badge badge-idle";
-      vidboxPreviewBadge.textContent = "DISABLED";
+  function renderStatsAndHistory(stats, history) {
+    const s = stats || {};
+    const total = s.totalSeconds || 0;
+    const todaySec = s.dailyDate === getTodayKey() ? (s.dailySeconds || 0) : 0;
+    const mSec = s.miruroSeconds || 0;
+    const vSec = s.vidboxSeconds || 0;
+    const cSec = s.cinejoySeconds || 0;
+
+    statTotalTime.textContent = formatDuration(total);
+    statTodayTime.textContent = `Today: ${formatDuration(todaySec)}`;
+    statSessions.textContent = String(s.sessions || 0);
+    statStreak.textContent = s.rewatchSessions > 0
+      ? `Streak: ${s.streakDays || 0}d • ${s.rewatchSessions} re`
+      : `Streak: ${s.streakDays || 0}d`;
+
+    const denom = Math.max(1, mSec + vSec + cSec);
+    segMiruro.style.width = total > 0 ? `${(mSec / denom) * 100}%` : "0%";
+    segVidbox.style.width = total > 0 ? `${(vSec / denom) * 100}%` : "0%";
+    segCinejoy.style.width = total > 0 ? `${(cSec / denom) * 100}%` : "0%";
+    legMiruro.textContent = formatDuration(mSec);
+    legVidbox.textContent = formatDuration(vSec);
+    legCinejoy.textContent = formatDuration(cSec);
+
+    historyList.textContent = "";
+    const items = Array.isArray(history) ? history : [];
+    if (items.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "empty-state";
+      empty.textContent = "Start watching an episode or movie to build your local history.";
+      historyList.appendChild(empty);
       return;
     }
 
-    if (!presence) {
-      vidboxPreviewPoster.src = "icons/vidbox-icon.png";
-      vidboxPreviewTitle.textContent = "No Active Movie / TV";
-      vidboxPreviewDesc.textContent = "Open VidBox to start";
-      vidboxPreviewBadge.className = "preview-badge badge-idle";
-      vidboxPreviewBadge.textContent = "IDLE";
-      return;
-    }
+    for (const item of items.slice(0, 12)) {
+      const row = document.createElement(item.url ? "a" : "div");
+      row.className = "history-item";
+      if (item.url) {
+        row.href = item.url;
+        row.target = "_blank";
+        row.rel = "noopener noreferrer";
+      }
 
-    vidboxPreviewPoster.src = presence.assets?.large_image || "icons/vidbox-icon.png";
-    vidboxPreviewTitle.textContent = presence.details || presence.name || "VidBox";
-    vidboxPreviewDesc.textContent = presence.state || "Active";
+      const thumb = document.createElement("img");
+      thumb.className = "history-thumb";
+      thumb.src = item.poster || (item.service === "vidbox" ? "icons/vidbox-icon.png" : item.service === "cinejoy" ? "icons/cinejoy-icon.png" : "icons/icon-48.png");
+      thumb.alt = "";
 
-    vidboxPreviewBadge.className = "preview-badge";
-    const smallText = presence.assets?.small_text?.toLowerCase();
+      const meta = document.createElement("div");
+      meta.className = "history-meta";
+      const name = document.createElement("div");
+      name.className = "history-name";
+      name.textContent = item.title || "Untitled";
+      const sub = document.createElement("div");
+      sub.className = "history-sub";
+      const svcLabel = item.service === "vidbox" ? "VidBox" : item.service === "cinejoy" ? "Cinejoy" : "Miruro";
+      sub.textContent = `${svcLabel}${item.subtitle ? ` • ${item.subtitle}` : ""}`;
+      meta.appendChild(name);
+      meta.appendChild(sub);
 
-    if (
-      smallText === "playing" ||
-      presence.state?.toLowerCase().includes("watching")
-    ) {
-      vidboxPreviewBadge.classList.add("badge-playing");
-      vidboxPreviewBadge.textContent = "PLAYING";
-    } else if (smallText === "paused" || presence.state?.toLowerCase().includes("paused")) {
-      vidboxPreviewBadge.classList.add("badge-paused");
-      vidboxPreviewBadge.textContent = "PAUSED";
-    } else if (
-      presence.details?.toLowerCase().includes("browsing") ||
-      presence.details?.toLowerCase().includes("viewing") ||
-      presence.state?.toLowerCase().includes("details")
-    ) {
-      vidboxPreviewBadge.classList.add("badge-browsing");
-      vidboxPreviewBadge.textContent = "BROWSING";
-    } else {
-      vidboxPreviewBadge.classList.add("badge-idle");
-      vidboxPreviewBadge.textContent = "ACTIVE";
-    }
-  }
+      const right = document.createElement("div");
+      right.className = "history-right";
+      const timeEl = document.createElement("div");
+      timeEl.className = "history-time";
+      timeEl.textContent = formatRelativeTime(item.timestamp);
+      right.appendChild(timeEl);
+      if (item.isRewatching) {
+        const chip = document.createElement("span");
+        chip.className = "rewatch-chip";
+        chip.textContent = "REWATCH";
+        right.appendChild(chip);
+      }
 
-  function updateCinejoyPreview(presence, enabled) {
-    if (!enabled) {
-      cinejoyPreviewPoster.src = "icons/cinejoy-icon.png";
-      cinejoyPreviewTitle.textContent = "Cinejoy Presence Disabled";
-      cinejoyPreviewDesc.textContent = "Toggle switch above to enable";
-      cinejoyPreviewBadge.className = "preview-badge badge-idle";
-      cinejoyPreviewBadge.textContent = "DISABLED";
-      return;
-    }
-
-    if (!presence) {
-      cinejoyPreviewPoster.src = "icons/cinejoy-icon.png";
-      cinejoyPreviewTitle.textContent = "No Active Movie / TV";
-      cinejoyPreviewDesc.textContent = "Open Cinejoy to start";
-      cinejoyPreviewBadge.className = "preview-badge badge-idle";
-      cinejoyPreviewBadge.textContent = "IDLE";
-      return;
-    }
-
-    cinejoyPreviewPoster.src = presence.assets?.large_image || "icons/cinejoy-icon.png";
-    cinejoyPreviewTitle.textContent = presence.details || presence.name || "Cinejoy";
-    cinejoyPreviewDesc.textContent = presence.state || "Active";
-
-    cinejoyPreviewBadge.className = "preview-badge";
-    const smallText = presence.assets?.small_text?.toLowerCase();
-
-    if (
-      smallText === "playing" ||
-      presence.state?.toLowerCase().includes("watching")
-    ) {
-      cinejoyPreviewBadge.classList.add("badge-playing");
-      cinejoyPreviewBadge.textContent = "PLAYING";
-    } else if (smallText === "paused" || presence.state?.toLowerCase().includes("paused")) {
-      cinejoyPreviewBadge.classList.add("badge-paused");
-      cinejoyPreviewBadge.textContent = "PAUSED";
-    } else if (
-      presence.details?.toLowerCase().includes("browsing") ||
-      presence.details?.toLowerCase().includes("viewing") ||
-      presence.state?.toLowerCase().includes("details")
-    ) {
-      cinejoyPreviewBadge.classList.add("badge-browsing");
-      cinejoyPreviewBadge.textContent = "BROWSING";
-    } else {
-      cinejoyPreviewBadge.classList.add("badge-idle");
-      cinejoyPreviewBadge.textContent = "ACTIVE";
+      row.appendChild(thumb);
+      row.appendChild(meta);
+      row.appendChild(right);
+      historyList.appendChild(row);
     }
   }
 });

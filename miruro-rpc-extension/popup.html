@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Miruro, VidBox & Cinejoy Discord RPC</title>
+  <title>Stream Discord RPC v2.0</title>
   <style>
     * {
       box-sizing: border-box;
@@ -11,29 +11,49 @@
       user-select: none;
     }
 
-    body {
-      width: 340px;
-      max-height: 595px;
-      overflow-y: auto;
-      overflow-x: hidden;
-      background-color: #0f0f13;
-      color: #e2e8f0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      font-size: 13px;
-      line-height: 1.4;
-      padding: 13px;
+    :root {
+      --bg: #0c0c11;
+      --surface: #13131b;
+      --surface-2: #191924;
+      --border: #252536;
+      --text: #eef2f7;
+      --muted: #8b95ab;
+      --dim: #5d667a;
+      --accent: #a855f7;
+      --accent-soft: rgba(168, 85, 247, 0.16);
+      --miruro: #a855f7;
+      --vidbox: #ef4444;
+      --cinejoy: #95ff50;
+      --green: #22c55e;
+      --amber: #f59e0b;
     }
 
-    /* Scrollbar styling */
+    body {
+      width: 368px;
+      max-height: 600px;
+      overflow-y: auto;
+      overflow-x: hidden;
+      background:
+        radial-gradient(280px 140px at 15% -10%, rgba(168, 85, 247, 0.12), transparent 70%),
+        radial-gradient(260px 130px at 95% 0%, rgba(149, 255, 80, 0.06), transparent 70%),
+        var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      font-size: 12.5px;
+      line-height: 1.4;
+      padding: 12px;
+      transition: background 0.25s ease;
+    }
+
     body::-webkit-scrollbar {
       width: 5px;
     }
     body::-webkit-scrollbar-track {
-      background: #0f0f13;
+      background: transparent;
     }
     body::-webkit-scrollbar-thumb {
-      background: #272738;
-      border-radius: 4px;
+      background: #28283a;
+      border-radius: 99px;
     }
 
     /* ── Header ────────────────────────────────────────── */
@@ -42,8 +62,8 @@
       align-items: center;
       justify-content: space-between;
       margin-bottom: 10px;
-      padding-bottom: 8px;
-      border-bottom: 1px solid #1f1f29;
+      padding-bottom: 9px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
     }
 
     .brand {
@@ -53,40 +73,92 @@
     }
 
     .brand img {
-      width: 22px;
-      height: 22px;
-      border-radius: 5px;
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      box-shadow: 0 2px 10px rgba(168, 85, 247, 0.35);
+    }
+
+    .brand-title {
+      display: flex;
+      align-items: baseline;
+      gap: 5px;
     }
 
     .brand h1 {
       font-size: 14px;
       font-weight: 700;
       color: #ffffff;
-      letter-spacing: -0.2px;
+      letter-spacing: -0.25px;
     }
 
-    .brand span {
-      font-size: 10px;
-      color: #94a3b8;
-      background: #1e1e28;
-      padding: 1px 5px;
-      border-radius: 4px;
-      margin-left: 2px;
+    .ver-pill {
+      font-size: 9.5px;
+      font-weight: 700;
+      color: #c4b5fd;
+      background: rgba(168, 85, 247, 0.16);
+      border: 1px solid rgba(168, 85, 247, 0.28);
+      padding: 0 5px;
+      border-radius: 99px;
+      line-height: 15px;
     }
 
-    /* ── Tab Switcher Bar ──────────────────────────────── */
+    .privacy-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 9px;
+      border-radius: 99px;
+      border: 1px solid rgba(34, 197, 94, 0.32);
+      background: rgba(34, 197, 94, 0.12);
+      color: #4ade80;
+      font-size: 10.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      letter-spacing: 0.2px;
+    }
+
+    .privacy-btn:hover {
+      filter: brightness(1.12);
+    }
+
+    .privacy-btn.muted {
+      border-color: rgba(245, 158, 11, 0.35);
+      background: rgba(245, 158, 11, 0.14);
+      color: #fbbf24;
+    }
+
+    .privacy-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+      box-shadow: 0 0 7px currentColor;
+    }
+
+    .privacy-btn:not(.muted) .privacy-dot {
+      animation: pulse 2s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.55; transform: scale(0.85); }
+    }
+
+    /* ── Tab Bar ───────────────────────────────────────── */
     .tab-bar {
-      display: flex;
-      background: #151520;
-      border: 1px solid #222232;
-      border-radius: 8px;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
       padding: 3px;
-      gap: 4px;
-      margin-bottom: 10px;
+      gap: 3px;
+      margin-bottom: 9px;
     }
 
     .tab-btn {
-      flex: 1;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -94,13 +166,13 @@
       padding: 6px 4px;
       background: transparent;
       border: none;
-      border-radius: 6px;
-      color: #94a3b8;
-      font-size: 11.5px;
+      border-radius: 7px;
+      color: var(--muted);
+      font-size: 11px;
       font-weight: 600;
-      white-space: nowrap;
       cursor: pointer;
-      transition: all 0.2s ease;
+      transition: all 0.18s ease;
+      white-space: nowrap;
     }
 
     .tab-btn:hover {
@@ -109,274 +181,60 @@
     }
 
     .tab-btn.active {
-      background: #242436;
+      background: #232334;
       color: #ffffff;
-      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
     }
 
     .tab-dot {
-      width: 7px;
-      height: 7px;
+      width: 6.5px;
+      height: 6.5px;
       border-radius: 50%;
-    }
-
-    .dot-miruro {
-      background: #8A2BE2;
-      box-shadow: 0 0 6px rgba(138, 43, 226, 0.6);
-    }
-
-    .dot-vidbox {
-      background: #ef4444;
-      box-shadow: 0 0 6px rgba(239, 68, 68, 0.6);
-    }
-
-    .dot-cinejoy {
-      background: #95FF50;
-      box-shadow: 0 0 6px rgba(149, 255, 80, 0.6);
-    }
-
-    /* ── Tab Panels ────────────────────────────────────── */
-    .tab-panel {
-      display: none;
-    }
-
-    .tab-panel.active {
-      display: block;
-    }
-
-    /* ── Preview Card ──────────────────────────────────── */
-    .preview-card {
-      background: #171722;
-      border: 1px solid #262638;
-      border-radius: 8px;
-      padding: 9px;
-      display: flex;
-      gap: 10px;
-      margin-bottom: 10px;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
-    }
-
-    .preview-poster {
-      width: 48px;
-      height: 64px;
-      border-radius: 6px;
-      background: #252535;
-      object-fit: cover;
       flex-shrink: 0;
-      border: 1px solid #333346;
     }
 
-    .preview-info {
-      flex: 1;
-      min-width: 0;
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-    }
+    .dot-miruro { background: var(--miruro); box-shadow: 0 0 6px rgba(168, 85, 247, 0.7); }
+    .dot-vidbox { background: var(--vidbox); box-shadow: 0 0 6px rgba(239, 68, 68, 0.7); }
+    .dot-cinejoy { background: var(--cinejoy); box-shadow: 0 0 6px rgba(149, 255, 80, 0.75); }
+    .dot-stats { background: #38bdf8; box-shadow: 0 0 6px rgba(56, 189, 248, 0.7); }
 
-    .preview-title {
-      font-size: 13px;
-      font-weight: 600;
-      color: #ffffff;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      margin-bottom: 2px;
-    }
-
-    .preview-desc {
-      font-size: 11px;
-      color: #94a3b8;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      margin-bottom: 6px;
-    }
-
-    .preview-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      font-size: 10px;
-      font-weight: 600;
-      padding: 2px 7px;
-      border-radius: 12px;
-      width: fit-content;
-      text-transform: uppercase;
-      letter-spacing: 0.3px;
-    }
-
-    .badge-playing {
-      background: rgba(34, 197, 94, 0.15);
-      color: #4ade80;
-      border: 1px solid rgba(34, 197, 94, 0.3);
-    }
-
-    .badge-paused {
-      background: rgba(245, 158, 11, 0.15);
-      color: #fbbf24;
-      border: 1px solid rgba(245, 158, 11, 0.3);
-    }
-
-    .badge-browsing {
-      background: rgba(138, 43, 226, 0.15);
-      color: #c084fc;
-      border: 1px solid rgba(138, 43, 226, 0.3);
-    }
-
-    .badge-rewatching {
-      background: rgba(168, 85, 247, 0.2);
-      color: #c084fc;
-      border: 1px solid rgba(168, 85, 247, 0.4);
-    }
-
-    .badge-idle {
-      background: rgba(148, 163, 184, 0.15);
-      color: #94a3b8;
-      border: 1px solid rgba(148, 163, 184, 0.2);
-    }
-
-    /* ── Master Switch ─────────────────────────────────── */
-    .master-switch-row {
+    /* ── Connection Strip ──────────────────────────────── */
+    .conn-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      background: #181824;
-      padding: 8px 12px;
-      border-radius: 8px;
-      border: 1px solid #29293d;
-      margin-bottom: 9px;
-    }
-
-    .master-label {
-      font-size: 12px;
-      font-weight: 600;
-      color: #ffffff;
-    }
-
-    .switch {
-      position: relative;
-      display: inline-block;
-      width: 36px;
-      height: 20px;
-    }
-
-    .switch input {
-      opacity: 0;
-      width: 0;
-      height: 0;
-    }
-
-    .slider {
-      position: absolute;
-      cursor: pointer;
-      top: 0;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      background-color: #333346;
-      transition: 0.2s;
-      border-radius: 20px;
-    }
-
-    .slider:before {
-      position: absolute;
-      content: "";
-      height: 14px;
-      width: 14px;
-      left: 3px;
-      bottom: 3px;
-      background-color: white;
-      transition: 0.2s;
-      border-radius: 50%;
-    }
-
-    input:checked + .slider {
-      background-color: #8A2BE2;
-    }
-
-    .slider-vidbox input:checked + .slider,
-    input:checked + .slider-red {
-      background-color: #ef4444;
-    }
-
-    input:checked + .slider-green {
-      background-color: #95FF50;
-    }
-
-    input:checked + .slider-green:before {
-      background-color: #0f0f13;
-    }
-
-    input:checked + .slider:before {
-      transform: translateX(16px);
-    }
-
-    /* ── Settings Options ──────────────────────────────── */
-    .settings-list {
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
-      background: #14141c;
-      padding: 9px 11px;
-      border-radius: 8px;
-      border: 1px solid #212130;
-      margin-bottom: 10px;
-    }
-
-    .setting-item {
-      display: flex;
-      align-items: center;
       gap: 8px;
-      cursor: pointer;
-      font-size: 12px;
-      color: #cbd5e1;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 9px;
+      margin-bottom: 10px;
     }
 
-    .setting-item input[type="checkbox"] {
-      accent-color: #8A2BE2;
-      width: 15px;
-      height: 15px;
-      cursor: pointer;
-    }
-
-    .setting-item-vidbox input[type="checkbox"] {
-      accent-color: #ef4444;
-    }
-
-    .setting-item-cinejoy input[type="checkbox"] {
-      accent-color: #95FF50;
-    }
-
-    /* ── Connection Badge ──────────────────────────────── */
-    .connection-status {
+    .conn-left {
       display: flex;
       align-items: center;
-      gap: 6px;
-      background: #16161f;
-      padding: 6px 10px;
-      border-radius: 6px;
-      border: 1px solid #242432;
-      margin-bottom: 10px;
+      gap: 7px;
+      min-width: 0;
     }
 
     .status-dot {
-      width: 8px;
-      height: 8px;
+      width: 7.5px;
+      height: 7.5px;
       border-radius: 50%;
-      background: #f59e0b;
-      box-shadow: 0 0 8px rgba(245, 158, 11, 0.4);
+      background: var(--amber);
+      box-shadow: 0 0 8px rgba(245, 158, 11, 0.5);
       flex-shrink: 0;
     }
 
     .status-dot.connected {
-      background: #22c55e;
-      box-shadow: 0 0 8px rgba(34, 197, 94, 0.5);
+      background: var(--green);
+      box-shadow: 0 0 8px rgba(34, 197, 94, 0.55);
     }
 
     .status-dot.disconnected {
-      background: #ef4444;
-      box-shadow: 0 0 8px rgba(239, 68, 68, 0.4);
+      background: var(--vidbox);
+      box-shadow: 0 0 8px rgba(239, 68, 68, 0.5);
     }
 
     .status-text {
@@ -388,63 +246,571 @@
       text-overflow: ellipsis;
     }
 
-    /* ── Custom Discord ID Config ──────────────────────── */
-    .config-box {
-      background: #14141c;
-      border: 1px solid #212130;
-      border-radius: 8px;
-      padding: 9px 11px;
-      margin-bottom: 10px;
+    .icon-btn {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 600;
+      padding: 3px 7px;
+      border-radius: 5px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+      flex-shrink: 0;
     }
 
-    .config-title {
-      font-size: 11px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      color: #a78bfa;
-      margin-bottom: 7px;
+    .icon-btn:hover {
+      color: #fff;
+      border-color: #3a3a54;
+      background: #232334;
+    }
+
+    /* ── Tab Panels ────────────────────────────────────── */
+    .tab-panel {
+      display: none;
+      animation: fadeIn 0.18s ease;
+    }
+
+    .tab-panel.active {
+      display: block;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(2px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ── Realistic Discord Activity Preview Card ───────── */
+    .discord-card {
+      background: linear-gradient(180deg, #1a1a28 0%, #13131d 100%);
+      border: 1px solid #2b2b40;
+      border-radius: 11px;
+      padding: 10px 11px;
+      margin-bottom: 10px;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .discord-card::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 2px;
+      background: linear-gradient(90deg, var(--card-accent, #a855f7), transparent);
+      opacity: 0.85;
+    }
+
+    .card-miruro { --card-accent: var(--miruro); }
+    .card-vidbox { --card-accent: var(--vidbox); }
+    .card-cinejoy { --card-accent: var(--cinejoy); }
+
+    .dc-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
+      margin-bottom: 8px;
+      gap: 6px;
     }
 
+    .dc-verb {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: #a1a9bd;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .preview-badge {
+      display: inline-flex;
+      align-items: center;
+      font-size: 9px;
+      font-weight: 700;
+      padding: 1.5px 6.5px;
+      border-radius: 99px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      flex-shrink: 0;
+    }
+
+    .badge-playing { background: rgba(34, 197, 94, 0.16); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.32); }
+    .badge-paused { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.32); }
+    .badge-browsing { background: rgba(138, 43, 226, 0.18); color: #c084fc; border: 1px solid rgba(138, 43, 226, 0.34); }
+    .badge-rewatching { background: rgba(192, 132, 252, 0.22); color: #e9d5ff; border: 1px solid rgba(192, 132, 252, 0.45); }
+    .badge-idle { background: rgba(148, 163, 184, 0.12); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.2); }
+
+    .dc-body {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .poster-wrap {
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    .preview-poster {
+      width: 56px;
+      height: 74px;
+      border-radius: 7px;
+      background: #232333;
+      object-fit: cover;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      display: block;
+    }
+
+    .dc-subicon {
+      position: absolute;
+      right: -3px;
+      bottom: -3px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #13131d;
+      border: 2px solid #13131d;
+      display: none;
+      object-fit: cover;
+    }
+
+    .dc-subicon.visible {
+      display: block;
+    }
+
+    .preview-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .preview-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-bottom: 2px;
+    }
+
+    .preview-desc {
+      font-size: 11.5px;
+      color: #b4bdd1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Live progress bar inside preview */
+    .dc-progress-wrap {
+      margin-top: 7px;
+      display: none;
+    }
+
+    .dc-progress-wrap.visible {
+      display: block;
+    }
+
+    .dc-progress-track {
+      height: 3.5px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.1);
+      overflow: hidden;
+      margin-bottom: 3px;
+    }
+
+    .dc-progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 99px;
+      background: var(--card-accent, #a855f7);
+      transition: width 0.5s linear;
+    }
+
+    .dc-time-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 9.5px;
+      color: #8b95ab;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .dc-buttons {
+      display: none;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .dc-buttons.visible {
+      display: flex;
+    }
+
+    .dc-btn-pill {
+      flex: 1;
+      text-align: center;
+      font-size: 10px;
+      font-weight: 600;
+      color: #dce3f0;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 5px;
+      padding: 3.5px 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* ── Master Switch ─────────────────────────────────── */
+    .master-switch-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--surface);
+      padding: 8.5px 11px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      margin-bottom: 8px;
+    }
+
+    .master-meta {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .master-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: #ffffff;
+    }
+
+    .master-sub {
+      font-size: 10px;
+      color: var(--dim);
+    }
+
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 36px;
+      height: 20px;
+      flex-shrink: 0;
+    }
+
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .slider {
+      position: absolute;
+      cursor: pointer;
+      inset: 0;
+      background-color: #2c2c3f;
+      transition: 0.2s;
+      border-radius: 20px;
+    }
+
+    .slider:before {
+      position: absolute;
+      content: "";
+      height: 14px;
+      width: 14px;
+      left: 3px;
+      bottom: 3px;
+      background-color: #ffffff;
+      transition: 0.2s;
+      border-radius: 50%;
+    }
+
+    input:checked + .slider { background-color: var(--miruro); }
+    input:checked + .slider-red { background-color: var(--vidbox); }
+    input:checked + .slider-green { background-color: var(--cinejoy); }
+    input:checked + .slider-green:before { background-color: #0c0c11; }
+    input:checked + .slider:before { transform: translateX(16px); }
+
+    /* ── Options List ──────────────────────────────────── */
+    .settings-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      background: var(--surface);
+      padding: 9px 11px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      margin-bottom: 9px;
+    }
+
+    .setting-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      font-size: 11.5px;
+      color: #cbd5e1;
+    }
+
+    .setting-item input[type="checkbox"] {
+      accent-color: var(--miruro);
+      width: 14.5px;
+      height: 14.5px;
+      cursor: pointer;
+    }
+
+    .setting-item-vidbox input[type="checkbox"] { accent-color: var(--vidbox); }
+    .setting-item-cinejoy input[type="checkbox"] { accent-color: var(--cinejoy); }
+
+    /* ── Inputs & Controls ─────────────────────────────── */
     .field-group {
       margin-bottom: 7px;
     }
 
     .field-label {
       display: block;
-      font-size: 11px;
-      font-weight: 500;
-      color: #94a3b8;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--muted);
       margin-bottom: 3px;
     }
 
-    .text-input {
+    .text-input,
+    .select-input {
       width: 100%;
-      background: #0d0d12;
-      border: 1px solid #2c2c3e;
-      border-radius: 5px;
-      padding: 5px 8px;
+      background: #0a0a0f;
+      border: 1px solid #2b2b3f;
+      border-radius: 6px;
+      padding: 5.5px 8px;
       color: #f1f5f9;
       font-size: 11px;
       font-family: inherit;
       outline: none;
-      transition: border-color 0.2s;
+      transition: border-color 0.18s;
     }
 
-    .text-input:focus {
-      border-color: #8A2BE2;
+    .text-input:focus,
+    .select-input:focus {
+      border-color: var(--miruro);
     }
 
     .field-hint {
-      font-size: 10px;
-      color: #64748b;
-      margin-top: 2px;
+      font-size: 9.5px;
+      color: var(--dim);
+      margin-top: 3px;
       line-height: 1.3;
     }
 
+    /* ── Stats Bento Grid ──────────────────────────────── */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+      margin-bottom: 8px;
+    }
+
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 10px;
+    }
+
+    .stat-label {
+      font-size: 9.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.45px;
+      color: var(--dim);
+      margin-bottom: 2px;
+    }
+
+    .stat-value {
+      font-size: 17px;
+      font-weight: 800;
+      color: #ffffff;
+      letter-spacing: -0.4px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .stat-sub {
+      font-size: 9.5px;
+      color: var(--muted);
+    }
+
+    .breakdown-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 10px;
+      margin-bottom: 8px;
+    }
+
+    .breakdown-bar {
+      display: flex;
+      height: 6px;
+      border-radius: 99px;
+      background: #202030;
+      overflow: hidden;
+      margin: 6px 0 6px;
+      gap: 1px;
+    }
+
+    .seg-miruro { background: var(--miruro); transition: width 0.3s ease; }
+    .seg-vidbox { background: var(--vidbox); transition: width 0.3s ease; }
+    .seg-cinejoy { background: var(--cinejoy); transition: width 0.3s ease; }
+
+    .legend-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: var(--muted);
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    /* ── History List ──────────────────────────────────── */
+    .section-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px 10px;
+      margin-bottom: 8px;
+    }
+
+    .section-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.45px;
+      color: #c4b5fd;
+      margin-bottom: 7px;
+    }
+
+    .history-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 155px;
+      overflow-y: auto;
+    }
+
+    .history-list::-webkit-scrollbar { width: 4px; }
+    .history-list::-webkit-scrollbar-thumb { background: #2c2c42; border-radius: 99px; }
+
+    .history-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 6px;
+      border-radius: 7px;
+      background: rgba(255, 255, 255, 0.025);
+      border: 1px solid rgba(255, 255, 255, 0.04);
+      text-decoration: none;
+      color: inherit;
+    }
+
+    .history-item:hover {
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    .history-thumb {
+      width: 28px;
+      height: 38px;
+      border-radius: 4px;
+      object-fit: cover;
+      background: #232333;
+      flex-shrink: 0;
+    }
+
+    .history-meta {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .history-name {
+      font-size: 11px;
+      font-weight: 600;
+      color: #f1f5f9;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .history-sub {
+      font-size: 10px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .history-right {
+      text-align: right;
+      flex-shrink: 0;
+    }
+
+    .history-time {
+      font-size: 9.5px;
+      color: var(--dim);
+      white-space: nowrap;
+    }
+
+    .rewatch-chip {
+      display: inline-block;
+      font-size: 8.5px;
+      font-weight: 700;
+      color: #e9d5ff;
+      background: rgba(168, 85, 247, 0.25);
+      border-radius: 4px;
+      padding: 0 4px;
+      margin-top: 2px;
+    }
+
+    .empty-state {
+      text-align: center;
+      font-size: 11px;
+      color: var(--dim);
+      padding: 12px 6px;
+    }
+
+    /* ── Segmented Style Picker ────────────────────────── */
+    .seg-group {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      background: #0a0a0f;
+      border: 1px solid #2b2b3f;
+      border-radius: 7px;
+      padding: 2px;
+      gap: 2px;
+      margin-bottom: 8px;
+    }
+
+    .seg-btn {
+      background: transparent;
+      border: none;
+      border-radius: 5px;
+      padding: 5px 4px;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+
+    .seg-btn.active {
+      background: #252538;
+      color: #ffffff;
+    }
+
+    /* ── Action Buttons ────────────────────────────────── */
     .btn-row {
       display: flex;
       gap: 6px;
@@ -453,73 +819,63 @@
 
     .btn {
       flex: 1;
-      padding: 5px 8px;
+      padding: 6px 8px;
       font-size: 11px;
       font-weight: 600;
-      border-radius: 5px;
+      border-radius: 6px;
       border: none;
       cursor: pointer;
-      transition: opacity 0.2s, background 0.2s;
+      transition: all 0.18s ease;
     }
 
     .btn-save {
-      background: #8A2BE2;
+      background: linear-gradient(135deg, #9333ea 0%, #7c3aed 100%);
       color: #ffffff;
     }
 
     .btn-save:hover {
-      background: #9d3bf0;
+      filter: brightness(1.1);
     }
 
     .btn-reset {
-      background: #222230;
-      color: #94a3b8;
-      border: 1px solid #313144;
+      background: #202030;
+      color: #cbd5e1;
+      border: 1px solid #303048;
     }
 
     .btn-reset:hover {
-      background: #2c2c3e;
-      color: #e2e8f0;
+      background: #2a2a3e;
+      color: #fff;
     }
 
     .save-feedback {
       font-size: 10px;
       color: #4ade80;
       text-align: center;
-      margin-top: 4px;
+      margin-top: 5px;
       display: none;
-    }
-
-    /* ── Bridge Status Guide ───────────────────────────── */
-    .bridge-tip {
-      background: #111118;
-      border: 1px solid #1e1e2c;
-      border-radius: 6px;
-      padding: 7px 9px;
-      font-size: 10px;
-      color: #94a3b8;
-      margin-bottom: 10px;
-      line-height: 1.35;
-    }
-
-    .bridge-tip strong {
-      color: #e2e8f0;
-    }
-
-    .code-pill {
-      background: #1e1e2a;
-      color: #c084fc;
-      padding: 1px 4px;
-      border-radius: 3px;
-      font-family: monospace;
     }
 
     /* ── Footer ────────────────────────────────────────── */
     .footer {
-      font-size: 10px;
-      color: #64748b;
-      text-align: center;
-      padding-top: 2px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 9.5px;
+      color: var(--dim);
+      padding-top: 5px;
+      border-top: 1px solid rgba(255, 255, 255, 0.05);
+      margin-top: 2px;
+    }
+
+    .kbd {
+      background: #1a1a27;
+      border: 1px solid #2b2b40;
+      color: #cbd5e1;
+      padding: 0 4px;
+      border-radius: 3px;
+      font-family: monospace;
+      font-size: 9px;
     }
   </style>
 </head>
@@ -528,12 +884,18 @@
   <div class="header">
     <div class="brand">
       <img src="icons/icon-48.png" alt="RPC Logo">
-      <h1>Stream Discord RPC</h1>
-      <span>v1.3.0</span>
+      <div class="brand-title">
+        <h1>Stream RPC</h1>
+        <span class="ver-pill">v2.0</span>
+      </div>
     </div>
+    <button class="privacy-btn" id="btnGlobalPause" title="Pause/resume all Discord presence (Alt+Shift+P)">
+      <span class="privacy-dot"></span>
+      <span id="globalPauseLabel">LIVE</span>
+    </button>
   </div>
 
-  <!-- Service Tabs Switcher -->
+  <!-- Navigation Tabs -->
   <div class="tab-bar">
     <button class="tab-btn active" id="tabBtnMiruro" data-tab="miruro">
       <span class="tab-dot dot-miruro"></span>
@@ -547,36 +909,59 @@
       <span class="tab-dot dot-cinejoy"></span>
       Cinejoy
     </button>
+    <button class="tab-btn" id="tabBtnStats" data-tab="stats">
+      <span class="tab-dot dot-stats"></span>
+      Stats
+    </button>
   </div>
 
-  <!-- Connection Status (Shared) -->
-  <div class="connection-status">
-    <div class="status-dot" id="statusDot"></div>
-    <div class="status-text" id="statusText">Connecting to Bridge...</div>
+  <!-- Connection Strip -->
+  <div class="conn-bar">
+    <div class="conn-left">
+      <div class="status-dot" id="statusDot"></div>
+      <div class="status-text" id="statusText">Connecting to Bridge...</div>
+    </div>
+    <button class="icon-btn" id="btnReconnect" title="Reconnect to local Discord bridge (port 19890)">↻ Sync</button>
   </div>
 
-  <!-- ══════════════ TAB 1: MIRURO PANEL ══════════════ -->
+  <!-- ══════════════ TAB 1: MIRURO ══════════════ -->
   <div class="tab-panel active" id="panelMiruro">
-    <!-- Activity Preview Card -->
-    <div class="preview-card">
-      <img src="icons/icon-48.png" alt="Cover" class="preview-poster" id="miruroPreviewPoster">
-      <div class="preview-info">
-        <div class="preview-title" id="miruroPreviewTitle">No Active Media</div>
-        <div class="preview-desc" id="miruroPreviewDesc">Open Miruro to start</div>
+    <div class="discord-card card-miruro">
+      <div class="dc-header">
+        <div class="dc-verb" id="miruroPreviewVerb">Idle on Miruro</div>
         <div class="preview-badge badge-idle" id="miruroPreviewBadge">IDLE</div>
       </div>
+      <div class="dc-body">
+        <div class="poster-wrap">
+          <img src="icons/icon-48.png" alt="Cover" class="preview-poster" id="miruroPreviewPoster">
+          <img src="" alt="" class="dc-subicon" id="miruroPreviewSubicon">
+        </div>
+        <div class="preview-info">
+          <div class="preview-title" id="miruroPreviewTitle">No Active Anime</div>
+          <div class="preview-desc" id="miruroPreviewDesc">Open Miruro to start</div>
+          <div class="dc-progress-wrap" id="miruroProgressWrap">
+            <div class="dc-progress-track"><div class="dc-progress-fill" id="miruroProgressFill"></div></div>
+            <div class="dc-time-row">
+              <span id="miruroTimeElapsed">00:00</span>
+              <span id="miruroTimeTotal">00:00</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="dc-buttons" id="miruroButtonsWrap"></div>
     </div>
 
-    <!-- Master Switch -->
     <div class="master-switch-row">
-      <span class="master-label">Enable Miruro Presence</span>
+      <div class="master-meta">
+        <span class="master-label">Miruro Presence</span>
+        <span class="master-sub">Anime, covers, timestamps & rewatch status</span>
+      </div>
       <label class="switch">
         <input type="checkbox" id="miruroMasterSwitch" checked>
         <span class="slider"></span>
       </label>
     </div>
 
-    <!-- Preferences Checklist -->
     <div class="settings-list">
       <label class="setting-item">
         <input type="checkbox" id="miruroOptBrowsing" checked>
@@ -602,28 +987,44 @@
     </div>
   </div>
 
-  <!-- ══════════════ TAB 2: VIDBOX PANEL ══════════════ -->
+  <!-- ══════════════ TAB 2: VIDBOX ══════════════ -->
   <div class="tab-panel" id="panelVidbox">
-    <!-- Activity Preview Card -->
-    <div class="preview-card">
-      <img src="icons/vidbox-icon.png" alt="Cover" class="preview-poster" id="vidboxPreviewPoster">
-      <div class="preview-info">
-        <div class="preview-title" id="vidboxPreviewTitle">No Active Media</div>
-        <div class="preview-desc" id="vidboxPreviewDesc">Open VidBox to start</div>
+    <div class="discord-card card-vidbox">
+      <div class="dc-header">
+        <div class="dc-verb" id="vidboxPreviewVerb">Idle on VidBox</div>
         <div class="preview-badge badge-idle" id="vidboxPreviewBadge">IDLE</div>
       </div>
+      <div class="dc-body">
+        <div class="poster-wrap">
+          <img src="icons/vidbox-icon.png" alt="Cover" class="preview-poster" id="vidboxPreviewPoster">
+          <img src="" alt="" class="dc-subicon" id="vidboxPreviewSubicon">
+        </div>
+        <div class="preview-info">
+          <div class="preview-title" id="vidboxPreviewTitle">No Active Movie / TV</div>
+          <div class="preview-desc" id="vidboxPreviewDesc">Open VidBox to start</div>
+          <div class="dc-progress-wrap" id="vidboxProgressWrap">
+            <div class="dc-progress-track"><div class="dc-progress-fill" id="vidboxProgressFill"></div></div>
+            <div class="dc-time-row">
+              <span id="vidboxTimeElapsed">00:00</span>
+              <span id="vidboxTimeTotal">00:00</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="dc-buttons" id="vidboxButtonsWrap"></div>
     </div>
 
-    <!-- Master Switch -->
     <div class="master-switch-row">
-      <span class="master-label">Enable VidBox Presence</span>
+      <div class="master-meta">
+        <span class="master-label">VidBox Presence</span>
+        <span class="master-sub">Movies & TV shows with TMDB metadata</span>
+      </div>
       <label class="switch">
         <input type="checkbox" id="vidboxMasterSwitch" checked>
         <span class="slider slider-red"></span>
       </label>
     </div>
 
-    <!-- Preferences Checklist -->
     <div class="settings-list setting-item-vidbox">
       <label class="setting-item">
         <input type="checkbox" id="vidboxOptBrowsing" checked>
@@ -644,28 +1045,44 @@
     </div>
   </div>
 
-  <!-- ══════════════ TAB 3: CINEJOY PANEL ══════════════ -->
+  <!-- ══════════════ TAB 3: CINEJOY ══════════════ -->
   <div class="tab-panel" id="panelCinejoy">
-    <!-- Activity Preview Card -->
-    <div class="preview-card">
-      <img src="icons/cinejoy-icon.png" alt="Cover" class="preview-poster" id="cinejoyPreviewPoster">
-      <div class="preview-info">
-        <div class="preview-title" id="cinejoyPreviewTitle">No Active Media</div>
-        <div class="preview-desc" id="cinejoyPreviewDesc">Open Cinejoy to start</div>
+    <div class="discord-card card-cinejoy">
+      <div class="dc-header">
+        <div class="dc-verb" id="cinejoyPreviewVerb">Idle on Cinejoy</div>
         <div class="preview-badge badge-idle" id="cinejoyPreviewBadge">IDLE</div>
       </div>
+      <div class="dc-body">
+        <div class="poster-wrap">
+          <img src="icons/cinejoy-icon.png" alt="Cover" class="preview-poster" id="cinejoyPreviewPoster">
+          <img src="" alt="" class="dc-subicon" id="cinejoyPreviewSubicon">
+        </div>
+        <div class="preview-info">
+          <div class="preview-title" id="cinejoyPreviewTitle">No Active Movie / TV</div>
+          <div class="preview-desc" id="cinejoyPreviewDesc">Open Cinejoy to start</div>
+          <div class="dc-progress-wrap" id="cinejoyProgressWrap">
+            <div class="dc-progress-track"><div class="dc-progress-fill" id="cinejoyProgressFill"></div></div>
+            <div class="dc-time-row">
+              <span id="cinejoyTimeElapsed">00:00</span>
+              <span id="cinejoyTimeTotal">00:00</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="dc-buttons" id="cinejoyButtonsWrap"></div>
     </div>
 
-    <!-- Master Switch -->
     <div class="master-switch-row">
-      <span class="master-label">Enable Cinejoy Presence</span>
+      <div class="master-meta">
+        <span class="master-label">Cinejoy Presence</span>
+        <span class="master-sub">Movies & TV series with TMDB metadata</span>
+      </div>
       <label class="switch">
         <input type="checkbox" id="cinejoyMasterSwitch" checked>
         <span class="slider slider-green"></span>
       </label>
     </div>
 
-    <!-- Preferences Checklist -->
     <div class="settings-list setting-item-cinejoy">
       <label class="setting-item">
         <input type="checkbox" id="cinejoyOptBrowsing" checked>
@@ -686,42 +1103,99 @@
     </div>
   </div>
 
-  <!-- User Discord Configuration (Shared) -->
-  <div class="config-box">
-    <div class="config-title">
-      <span>Discord Settings</span>
-      <span style="font-size: 9px; color: #64748b; text-transform: none;">All Services</span>
+  <!-- ══════════════ TAB 4: STATS & ADVANCED SETTINGS ══════════════ -->
+  <div class="tab-panel" id="panelStats">
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">Total Watched</div>
+        <div class="stat-value" id="statTotalTime">0m</div>
+        <div class="stat-sub" id="statTodayTime">Today: 0m</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Sessions</div>
+        <div class="stat-value" id="statSessions">0</div>
+        <div class="stat-sub" id="statStreak">Streak: 0d</div>
+      </div>
     </div>
 
-    <!-- Discord User ID (Optional) -->
-    <div class="field-group">
-      <label class="field-label" for="inputUserId">Your Discord User ID (Optional):</label>
-      <input type="text" id="inputUserId" class="text-input" placeholder="e.g. 123456789012345678" maxlength="21">
-      <div class="field-hint">Adds a clickable "Discord Profile" button to your activity card.</div>
+    <div class="breakdown-box">
+      <div class="stat-label">Platform Mix</div>
+      <div class="breakdown-bar">
+        <div class="seg-miruro" id="segMiruro" style="width: 0%;"></div>
+        <div class="seg-vidbox" id="segVidbox" style="width: 0%;"></div>
+        <div class="seg-cinejoy" id="segCinejoy" style="width: 0%;"></div>
+      </div>
+      <div class="legend-row">
+        <span class="legend-item"><span class="tab-dot dot-miruro"></span><span id="legMiruro">0m</span></span>
+        <span class="legend-item"><span class="tab-dot dot-vidbox"></span><span id="legVidbox">0m</span></span>
+        <span class="legend-item"><span class="tab-dot dot-cinejoy"></span><span id="legCinejoy">0m</span></span>
+      </div>
     </div>
 
-    <!-- Discord Application ID -->
-    <div class="field-group">
-      <label class="field-label" for="inputAppId">Discord Application ID (Optional):</label>
-      <input type="text" id="inputAppId" class="text-input" placeholder="Default: 1563994278965813358" maxlength="21">
-      <div class="field-hint">Leave blank to use the official Rich Presence app.</div>
+    <div class="section-box">
+      <div class="section-title">
+        <span>Recent History</span>
+        <button class="icon-btn" id="btnClearHistory" style="padding: 1.5px 6px; font-size: 9.5px;">Clear</button>
+      </div>
+      <div class="history-list" id="historyList">
+        <div class="empty-state">Start watching an episode or movie to build your local history.</div>
+      </div>
     </div>
 
-    <div class="btn-row">
-      <button class="btn btn-save" id="btnSaveConfig">Save Settings</button>
-      <button class="btn btn-reset" id="btnResetConfig">Reset</button>
-    </div>
-    <div class="save-feedback" id="saveFeedback">Settings saved successfully!</div>
-  </div>
+    <div class="section-box">
+      <div class="section-title">
+        <span>Activity & Privacy</span>
+      </div>
 
-  <!-- Silent Bridge Companion Tip -->
-  <div class="bridge-tip">
-    <strong>Background Auto-Start:</strong> Run <span class="code-pill">setup-bridge.bat</span> once to start the bridge silently with Windows boot.
+      <label class="field-label">Display Style</label>
+      <div class="seg-group" id="styleGroup">
+        <button class="seg-btn active" data-style="detailed">Detailed</button>
+        <button class="seg-btn" data-style="minimal">Minimal</button>
+        <button class="seg-btn" data-style="stealth">Stealth</button>
+      </div>
+
+      <div class="field-group">
+        <label class="field-label" for="selectIdleClear">Auto-Clear When Paused</label>
+        <select id="selectIdleClear" class="select-input">
+          <option value="0">Never (keep showing paused)</option>
+          <option value="5">After 5 minutes</option>
+          <option value="10">After 10 minutes</option>
+          <option value="15">After 15 minutes</option>
+          <option value="30">After 30 minutes</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="section-box">
+      <div class="section-title">
+        <span>Discord Settings</span>
+        <span style="font-size: 9px; color: var(--dim); text-transform: none; font-weight: 500;">All Services</span>
+      </div>
+
+      <div class="field-group">
+        <label class="field-label" for="inputUserId">Your Discord User ID (Optional)</label>
+        <input type="text" id="inputUserId" class="text-input" placeholder="e.g. 123456789012345678" maxlength="21">
+        <div class="field-hint">Adds a clickable "Discord Profile" button to your activity card.</div>
+      </div>
+
+      <div class="field-group">
+        <label class="field-label" for="inputAppId">Discord Application ID (Optional)</label>
+        <input type="text" id="inputAppId" class="text-input" placeholder="Default: 1563994278965813358" maxlength="21">
+        <div class="field-hint">Leave blank to use the official Rich Presence app.</div>
+      </div>
+
+      <div class="btn-row">
+        <button class="btn btn-save" id="btnSaveConfig">Save Settings</button>
+        <button class="btn btn-reset" id="btnResetConfig">Reset</button>
+      </div>
+      <div class="save-feedback" id="saveFeedback">Settings saved!</div>
+    </div>
   </div>
 
   <!-- Footer -->
   <div class="footer">
-    Standalone Manifest V3 • Zero External Servers
+    <span>Local IPC • Zero Servers</span>
+    <span>Quick Mute: <span class="kbd">Alt+Shift+P</span></span>
   </div>
 
   <script src="popup.js"></script>
